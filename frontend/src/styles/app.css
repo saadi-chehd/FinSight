@@ -406,11 +406,11 @@ body {
   max-width: 1400px;
   width: 100%;
   margin: 0 auto;
-  padding: 20px 26px 52px;
+  padding: 22px 28px 56px;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
 }
 
 /* Glass Bento Card Base */
@@ -419,9 +419,9 @@ body {
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
+  border: 1px solid rgba(255, 255, 255, 0.085);
   border-radius: var(--radius-card);
-  padding: 20px 22px;
+  padding: 22px 24px;
   box-shadow: var(--glass-rim), var(--shadow-sm);
   transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
 }
@@ -431,6 +431,83 @@ body {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+/* Auth Shell, User Pill & Compact Opening Bar */
+.auth-loading-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background-color: var(--bg-canvas);
+  background-image:
+    var(--aurora-top-right),
+    var(--aurora-bottom-left),
+    var(--aurora-center),
+    linear-gradient(155deg, var(--bg-canvas) 0%, var(--bg-canvas-deep) 100%);
+  color: var(--text-primary);
+}
+
+.user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.signout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.signout-btn:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(253, 164, 175, 0.34);
+  color: #fecdd3;
+}
+
+.compact-opening-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+
+.compact-opening-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-secondary);
+  min-width: 0;
 }
 
 .control-header {
@@ -664,6 +741,80 @@ body {
   background: rgba(255, 255, 255, 0.11);
   border-color: rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Segmented Sub-Tabs for Progressive Disclosure */
+.segmented-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(8, 11, 20, 0.54);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.segmented-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.segmented-tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.segmented-tab.active {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px rgba(3, 6, 15, 0.28);
+}
+
+[data-workspace="bankpilot"] .segmented-tab.active {
+  border-color: rgba(45, 212, 191, 0.30);
+}
+
+.segmented-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.cm2-meta-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 8px 12px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.065);
 }
 
 /* Banners */
@@ -1637,8 +1788,99 @@ body {
 }
 
 .dossier-card {
-  border: 1.5px solid rgba(45, 212, 191, 0.45);
+  border: 1.5px solid rgba(45, 212, 191, 0.42);
   box-shadow: inset 0 1px 0 rgba(45, 212, 191, 0.16), var(--shadow-md);
+}
+
+.governance-banner-sleek {
+  padding: 11px 16px;
+  border-radius: 14px;
+  border-left: 3px solid rgba(253, 164, 175, 0.72);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.dossier-disclosure {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+  overflow: hidden;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.dossier-disclosure[open] {
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.dossier-disclosure-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  user-select: none;
+  transition: background-color 0.15s ease;
+}
+
+.dossier-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.dossier-disclosure-summary:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dossier-disclosure-summary::after {
+  content: '▾';
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: transform 0.16s ease;
+}
+
+.dossier-disclosure:not([open]) .dossier-disclosure-summary::after {
+  transform: rotate(-90deg);
+}
+
+.dossier-disclosure-body {
+  padding: 4px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bankpilot-inputs-stack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(112px, 1fr));
+  gap: 8px;
+  min-width: 340px;
+}
+
+.bankpilot-stat-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bankpilot-stat-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.bankpilot-stat-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 /* Responsive Breakpoints */
@@ -1702,6 +1944,16 @@ body {
   }
   .donut-layout {
     grid-template-columns: 1fr;
+  }
+  .segmented-tabs {
+    width: 100%;
+  }
+  .bankpilot-inputs-stack {
+    grid-template-columns: 1fr;
+    min-width: 180px;
+  }
+  .compact-opening-bar {
+    padding: 12px 14px;
   }
 }
 

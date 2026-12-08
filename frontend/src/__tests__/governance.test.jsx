@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../App';
 import { BankPilotView } from '../components/BankPilotView';
-import { BANKPILOT_GOVERNANCE_STATEMENT, CASH_FLOW_DISCLAIMER } from '../api/finsightApi';
+import {
+  BANKPILOT_GOVERNANCE_STATEMENT,
+  CASH_FLOW_DISCLAIMER,
+  clearAuthToken,
+  setAuthToken,
+} from '../api/finsightApi';
 
 const SAMPLE_SMES = [
   {
@@ -29,6 +34,21 @@ const SAMPLE_SMES = [
 function createFetchMock(smes = SAMPLE_SMES) {
   return vi.fn(async (url) => {
     const path = String(url);
+    if (path === '/api/auth/me') {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            user: {
+              id: 1,
+              email: 'owner@finsight.test',
+              fullName: 'Test SME Owner',
+              role: 'SME_OWNER',
+            },
+          }),
+      };
+    }
     if (path === '/api/health') {
       return {
         ok: true,
@@ -172,11 +192,13 @@ function createFetchMock(smes = SAMPLE_SMES) {
 describe('FinSight & BankPilot Governance Guardrails', () => {
   afterEach(() => {
     cleanup();
+    clearAuthToken();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
   it('starts opening cash blank, rejects 3 decimal places without calling /cash-flow, toggles synthetic banner, and loads FS1 preset', async () => {
+    setAuthToken('test-token');
     const fetchMock = createFetchMock(SAMPLE_SMES);
     vi.stubGlobal('fetch', fetchMock);
 

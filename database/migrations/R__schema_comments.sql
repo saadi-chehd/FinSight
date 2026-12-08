@@ -7,3 +7,7 @@ COMMENT ON TABLE scenario_inputs IS 'Typed late-payment or new-contract assumpti
 COMMENT ON COLUMN invoices.amount IS 'Positive face value in invoice currency, NUMERIC(19,2).';
 COMMENT ON COLUMN financial_transactions.amount IS 'Positive magnitude; direction determines inflow/outflow. Java rejects fractional minor units.';
 COMMENT ON COLUMN scenario_inputs.amount IS 'Proposed new-contract receipt magnitude, not actual cash or a prediction.';
+COMMENT ON TABLE app_users IS 'Registered platform accounts with role-scoped access (SME_OWNER or BANK_ANALYST).';
+COMMENT ON TABLE auth_sessions IS 'Active opaque bearer-token sessions stored as SHA-256 hex hashes with expiration.';
+COMMENT ON COLUMN app_users.password_hash IS 'BCrypt password hash; plaintext passwords are never stored.';
+COMMENT ON COLUMN auth_sessions.token_hash IS 'Lowercase 64-character SHA-256 hex digest of the bearer session token.';

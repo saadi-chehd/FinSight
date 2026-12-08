@@ -3,8 +3,10 @@ package com.finsight;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 
 @SpringBootTest
+@TestPropertySource(properties = "auth.require-api-auth=false")
 public abstract class PostgresTestSupport {
     @DynamicPropertySource
     static void testDatabase(DynamicPropertyRegistry registry) {

@@ -60,8 +60,11 @@ All Java error responses use the standard `ApiError` JSON envelope without expos
 ```
 
 Standard error codes:
-- `400` (`BAD_REQUEST`): Missing/malformed parameters, invalid dates or ranges, fractional minor units, unsupported/mismatched currency, invalid scenario or forecast parameters.
+- `400` (`BAD_REQUEST`): Missing/malformed parameters, invalid dates or ranges, fractional minor units, unsupported/mismatched currency, invalid scenario or forecast parameters, invalid auth fields.
+- `401` (`UNAUTHORIZED`): Missing, malformed, invalid, expired, or revoked `Authorization: Bearer <token>`, or invalid login credentials.
+- `403` (`FORBIDDEN` / `DEMO_AUTH_DISABLED`): Demo login endpoint called while `auth.demo-enabled=false`.
 - `404` (`NOT_FOUND`): Unknown `smeId` or `scenarioId` not owned by `smeId`.
+- `409` (`EMAIL_ALREADY_EXISTS`): Registration email is already in use.
 - `422` (`FORECAST_VALIDATION_ERROR`): Downstream Python forecasting service rejected the input (e.g. insufficient history for requested model and max horizon).
 - `503` (`SERVICE_UNAVAILABLE` / `FORECAST_SERVICE_UNAVAILABLE`): Database or Python forecasting service unavailable or timed out.
 - `500` (`INTERNAL_SERVER_ERROR`): Unexpected server error (sanitized generic message).
@@ -69,6 +72,81 @@ Standard error codes:
 ### Conditional-Analysis Disclaimers
 - **Cash-flow reports & scenario simulations** are deterministic, conditional arithmetic roll-forwards based strictly on the caller-supplied opening balance, recorded ledger movements, and user-entered scenario assumptions. They do not invent cash receipts, mutate stored ledger records, or constitute solvency proofs.
 - **Forecasting outputs** are conditional mathematical estimates derived from historical daily closing cash balances (and, for invoice-aware CM2 models, point-in-time open-invoice schedules reconstructed strictly as of origin). Outputs are **not** solvency proofs, liquidity guarantees, financial advice, or credit/lending decisions.
+
+---
+
+## Authentication APIs (Java)
+
+When `auth.require-api-auth=true` (the default), all `/api/smes/**` endpoints require `Authorization: Bearer <token>` and return `401 UNAUTHORIZED` (`ApiError`) when missing, invalid, or expired. `/api/health`, `/api/health/database`, and `/api/auth/**` remain public (with `/api/auth/me` and `/api/auth/logout` validating the Bearer token directly).
+
+### Register
+`POST /api/auth/register`
+
+Request body:
+```json
+{
+  "email": "owner@example.com",
+  "fullName": "Acme Owner",
+  "password": "secret-password",
+  "role": "SME_OWNER"
+}
+```
+- `password`: 8..128 characters.
+- `role`: `"SME_OWNER"` | `"BANK_ANALYST"`.
+
+HTTP `201 Created`:
+```json
+{
+  "token": "<opaque-bearer-token>",
+  "expiresAt": "2026-12-15T12:00:00Z",
+  "user": {
+    "id": 1,
+    "email": "owner@example.com",
+    "fullName": "Acme Owner",
+    "role": "SME_OWNER"
+  }
+}
+```
+- Duplicate email returns HTTP `409 EMAIL_ALREADY_EXISTS` (`ApiError`); invalid input returns HTTP `400 BAD_REQUEST`.
+
+### Login
+`POST /api/auth/login`
+
+Request body:
+```json
+{
+  "email": "owner@example.com",
+  "password": "secret-password"
+}
+```
+- HTTP `200 OK` returns `{ "token", "expiresAt", "user" }`.
+- Invalid credentials return HTTP `401 UNAUTHORIZED` (`ApiError`).
+
+### Demo Sign-In
+`POST /api/auth/demo`
+
+Request body:
+```json
+{
+  "role": "SME_OWNER"
+}
+```
+- Idempotently ensures `sme@finsight.local` (`Demo SME Owner`) or `analyst@bankpilot.local` (`Demo BankPilot Analyst`) exists in `app_users`, creates a session in `auth_sessions`, and returns HTTP `200 OK` `{ "token", "expiresAt", "user" }`.
+- Returns HTTP `403 DEMO_AUTH_DISABLED` (`ApiError`) when `auth.demo-enabled=false`.
+
+### Current User
+`GET /api/auth/me`
+
+Requires `Authorization: Bearer <token>`.
+- HTTP `200 OK`: `{ "user": { "id", "email", "fullName", "role" } }`.
+- Missing, invalid, or expired token returns HTTP `401 UNAUTHORIZED` (`ApiError`).
+
+### Logout
+`POST /api/auth/logout`
+
+Requires `Authorization: Bearer <token>`.
+- Revokes the session in `auth_sessions` and returns HTTP `204 No Content`.
+- Missing, invalid, or expired token returns HTTP `401 UNAUTHORIZED` (`ApiError`).
 
 ---
 
