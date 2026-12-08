@@ -1,0 +1,934 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Badge from '../components/Badge';
+import GlassCard from '../components/GlassCard';
+import MobileCashFlowChart from '../components/MobileCashFlowChart';
+import {
+  CASH_FLOW_DISCLAIMER,
+  FORECAST_MODELS,
+  getCashFlow,
+  getEnsembleWeightRows,
+  getForecast,
+  getFriendlyErrorMessage,
+} from '../api/mobileApi';
+import { COLORS, RADII, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
+import {
+  compareMoneyStrings,
+  formatMoneyDisplay,
+  isSyntheticSme,
+  splitMoneyParts,
+  subtractMoneyStrings,
+  sumMoneyStrings,
+} from '../utils/money';
+
+export function OverviewScreen({
+  sme,
+  params,
+  onOpenOpeningSheet,
+  onApplyFs1Preset,
+  fs1Preset,
+}) {
+  const [cashFlowReport, setCashFlowReport] = useState(null);
+  const [cashFlowLoading, setCashFlowLoading] = useState(false);
+  const [cashFlowError, setCashFlowError] = useState(null);
+  const [cashFlowNonce, setCashFlowNonce] = useState(0);
+
+  const [model, setModel] = useState('ensemble_ml');
+  const [forecast, setForecast] = useState(null);
+  const [forecastLoading, setForecastLoading] = useState(false);
+  const [forecastError, setForecastError] = useState(null);
+  const [forecastNonce, setForecastNonce] = useState(0);
+
+  const smeId = sme?.id;
+  const openingDate = params?.openingDate;
+  const openingAmount = params?.openingAmount;
+  const currency = params?.currency || sme?.currency || 'USD';
+  const endDate = params?.endDate;
+
+  // Fetch deterministic daily cash-flow report independently.
+  useEffect(() => {
+    if (!smeId || !openingDate || openingAmount === undefined || !currency || !endDate) {
+      setCashFlowReport(null);
+      setCashFlowError(null);
+      setCashFlowLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setCashFlowLoading(true);
+    setCashFlowError(null);
+
+    getCashFlow(smeId, { openingDate, openingAmount, currency, endDate }, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setCashFlowReport(data);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && err?.name !== 'AbortError') {
+          setCashFlowError(err);
+          setCashFlowReport(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setCashFlowLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [smeId, openingDate, openingAmount, currency, endDate, cashFlowNonce]);
+
+  // Fetch conditional forecast independently so 503/422 errors never block cash flow.
+  useEffect(() => {
+    if (!smeId || !openingDate || openingAmount === undefined || !currency || !endDate) {
+      setForecast(null);
+      setForecastError(null);
+      setForecastLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setForecastLoading(true);
+    setForecastError(null);
+
+    getForecast(
+      smeId,
+      { openingDate, openingAmount, currency, endDate, horizons: '7,30', model },
+      controller.signal,
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setForecast(data);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && err?.name !== 'AbortError') {
+          setForecastError(err);
+          setForecast(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setForecastLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [smeId, openingDate, openingAmount, currency, endDate, model, forecastNonce]);
+
+  const handleRefreshAll = useCallback(() => {
+    setCashFlowNonce((n) => n + 1);
+    setForecastNonce((n) => n + 1);
+  }, []);
+
+  const kpis = useMemo(() => {
+    if (!cashFlowReport) return null;
+    const days = Array.isArray(cashFlowReport.days) ? cashFlowReport.days : [];
+    const warnings = Array.isArray(cashFlowReport.warnings) ? cashFlowReport.warnings : [];
+    const threshold = cashFlowReport.warningThreshold || '0.00';
+
+    const openingAmountStr = cashFlowReport.opening?.amount ?? openingAmount ?? '0.00';
+    const endingClosing =
+      days.length > 0 ? days[days.length - 1].closingBalance : openingAmountStr;
+
+    let minDay = days.length > 0 ? days[0] : null;
+    for (let i = 1; i < days.length; i += 1) {
+      if (compareMoneyStrings(days[i].closingBalance, minDay.closingBalance) < 0) {
+        minDay = days[i];
+      }
+    }
+
+    const totalInflows = sumMoneyStrings(days.map((d) => d.inflow));
+    const totalOutflows = sumMoneyStrings(days.map((d) => d.outflow));
+    const netDelta = subtractMoneyStrings(endingClosing, openingAmountStr);
+
+    let shortfallCount = 0;
+    let belowBufferCount = 0;
+    for (const w of warnings) {
+      if (w?.kind === 'POTENTIAL_CASH_SHORTFALL') {
+        shortfallCount += 1;
+      } else if (w?.kind === 'BELOW_CONFIGURED_BUFFER') {
+        belowBufferCount += 1;
+      }
+    }
+
+    return {
+      openingAmount: openingAmountStr,
+      openingDate: cashFlowReport.opening?.date ?? openingDate,
+      endingClosing,
+      endDate: cashFlowReport.endDate ?? endDate,
+      minBalance: minDay ? minDay.closingBalance : openingAmountStr,
+      minDate: minDay ? minDay.date : openingDate,
+      totalInflows,
+      totalOutflows,
+      netDelta,
+      netDeltaCmp: compareMoneyStrings(netDelta, '0.00'),
+      dayCount: days.length,
+      warningThreshold: threshold,
+      shortfallCount,
+      belowBufferCount,
+      totalWarnings: warnings.length,
+    };
+  }, [cashFlowReport, openingAmount, openingDate, endDate]);
+
+  const sortedForecasts = useMemo(() => {
+    if (!forecast || !Array.isArray(forecast.forecasts)) return [];
+    return [...forecast.forecasts].sort((a, b) => a.horizonDays - b.horizonDays);
+  }, [forecast]);
+
+  const ensembleWeightRows = useMemo(
+    () => getEnsembleWeightRows(forecast?.model?.ensembleWeights),
+    [forecast],
+  );
+
+  const syntheticSme = isSyntheticSme(sme);
+  const reportCurrency = cashFlowReport?.opening?.currency || currency;
+  const heroParts = kpis ? splitMoneyParts(kpis.endingClosing, reportCurrency) : null;
+
+  if (!sme || !params) {
+    return (
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.emptyContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <GlassCard tone="indigo" padding={20}>
+          <View style={styles.emptyIconWrap}>
+            <Ionicons name="wallet-outline" size={28} color={COLORS.mint} />
+          </View>
+          <Text style={styles.emptyTitle}>Explicit Opening Cash Required</Text>
+          <Text style={styles.emptyBody}>
+            Enter an explicit opening balance, currency, and date window to compute daily
+            cash-flow balances and conditional CM2 forecasts. Opening cash is never silently
+            defaulted to 0.00.
+          </Text>
+
+          <View style={styles.emptyActions}>
+            {typeof onOpenOpeningSheet === 'function' && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  pressed && styles.btnPressed,
+                ]}
+                onPress={onOpenOpeningSheet}
+                accessibilityRole="button"
+                accessibilityLabel="Set Opening Cash"
+              >
+                <Ionicons name="create-outline" size={18} color="#06121A" />
+                <Text style={styles.primaryBtnText}>Set Opening Cash</Text>
+              </Pressable>
+            )}
+
+            {fs1Preset && typeof onApplyFs1Preset === 'function' && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.presetBtn,
+                  pressed && styles.btnPressed,
+                ]}
+                onPress={() => onApplyFs1Preset(fs1Preset)}
+                accessibilityRole="button"
+                accessibilityLabel="Load FS1 Synthetic Preset"
+              >
+                <Ionicons name="flask-outline" size={17} color={COLORS.amberLight} />
+                <Text style={styles.presetBtnText}>
+                  Load FS1 Synthetic Preset ({formatMoneyDisplay(fs1Preset.openingAmount, fs1Preset.currency)})
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        </GlassCard>
+      </ScrollView>
+    );
+  }
+
+  const netBadgeTone =
+    kpis?.netDeltaCmp > 0 ? 'mint' : kpis?.netDeltaCmp < 0 ? 'rose' : 'neutral';
+
+  const minTone =
+    kpis && compareMoneyStrings(kpis.minBalance, '0.00') < 0
+      ? 'rose'
+      : kpis && compareMoneyStrings(kpis.minBalance, kpis.warningThreshold) < 0
+        ? 'amber'
+        : 'default';
+
+  const warningTone =
+    kpis && kpis.shortfallCount > 0
+      ? 'rose'
+      : kpis && kpis.belowBufferCount > 0
+        ? 'amber'
+        : 'default';
+
+  return (
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={cashFlowLoading && Boolean(cashFlowReport)}
+          onRefresh={handleRefreshAll}
+          tintColor={COLORS.mint}
+        />
+      }
+    >
+      {/* Cash-flow loading & error states */}
+      {cashFlowLoading && !cashFlowReport && (
+        <GlassCard style={styles.loadingCard}>
+          <ActivityIndicator size="small" color={COLORS.mint} />
+          <Text style={styles.loadingText}>Computing daily cash-flow roll-forward…</Text>
+        </GlassCard>
+      )}
+
+      {cashFlowError && (
+        <GlassCard tone="rose">
+          <View style={styles.errorHeader}>
+            <Ionicons name="alert-circle-outline" size={20} color={COLORS.roseLight} />
+            <Text style={styles.errorTitle}>Unable to load cash-flow report</Text>
+          </View>
+          <Text style={styles.errorBody}>{getFriendlyErrorMessage(cashFlowError)}</Text>
+          <Pressable
+            style={({ pressed }) => [styles.retryBtn, pressed && styles.btnPressed]}
+            onPress={() => setCashFlowNonce((n) => n + 1)}
+            accessibilityRole="button"
+          >
+            <Ionicons name="refresh-outline" size={16} color={COLORS.textPrimary} />
+            <Text style={styles.retryBtnText}>Retry Cash Flow</Text>
+          </Pressable>
+        </GlassCard>
+      )}
+
+      {/* Hero Closing Cash Card + Trajectory Chart */}
+      {cashFlowReport && kpis && heroParts && (
+        <>
+          <GlassCard padding={18}>
+            <View style={styles.heroHeader}>
+              <View style={styles.heroTitleCol}>
+                <Text style={styles.heroLabel}>Closing Cash</Text>
+                <Text style={styles.heroSub}>
+                  Cutoff <Text style={styles.monoText}>{kpis.endDate}</Text> · {kpis.dayCount}{' '}
+                  {kpis.dayCount === 1 ? 'day' : 'days'}
+                </Text>
+              </View>
+
+              <View style={styles.heroBadges}>
+                {syntheticSme && <Badge tone="amber" label="SYNTHETIC" />}
+                <Badge
+                  tone={netBadgeTone}
+                  label={`${formatMoneyDisplay(kpis.netDelta, reportCurrency, {
+                    showSign: true,
+                  })} vs opening`}
+                />
+              </View>
+            </View>
+
+            <View
+              style={styles.heroAmountRow}
+              accessibilityLabel={`Closing Cash ${formatMoneyDisplay(
+                kpis.endingClosing,
+                reportCurrency,
+              )}`}
+            >
+              <Text style={TYPOGRAPHY.heroAmount}>{heroParts.main}</Text>
+              {Boolean(heroParts.cents) && (
+                <Text style={TYPOGRAPHY.heroCents}>{heroParts.cents}</Text>
+              )}
+            </View>
+
+            <MobileCashFlowChart
+              days={cashFlowReport.days}
+              forecast={forecast}
+              warningThreshold={kpis.warningThreshold}
+              currency={reportCurrency}
+            />
+          </GlassCard>
+
+          {/* Compact 2x2 KPI Grid */}
+          <View style={styles.kpiGrid}>
+            <View style={styles.kpiRow}>
+              <GlassCard style={styles.kpiCard} padding={14}>
+                <Text style={styles.kpiLabel}>Opening Balance</Text>
+                <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit>
+                  {formatMoneyDisplay(kpis.openingAmount, reportCurrency)}
+                </Text>
+                <Text style={styles.kpiMeta}>As of {kpis.openingDate}</Text>
+              </GlassCard>
+
+              <GlassCard style={styles.kpiCard} tone={minTone} padding={14}>
+                <Text style={styles.kpiLabel}>Minimum Balance</Text>
+                <Text
+                  style={[
+                    styles.kpiValue,
+                    minTone === 'rose' && styles.textRose,
+                    minTone === 'amber' && styles.textAmber,
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {formatMoneyDisplay(kpis.minBalance, reportCurrency)}
+                </Text>
+                <Text style={styles.kpiMeta}>On {kpis.minDate}</Text>
+              </GlassCard>
+            </View>
+
+            <View style={styles.kpiRow}>
+              <GlassCard style={styles.kpiCard} padding={14}>
+                <Text style={styles.kpiLabel}>Total Inflows</Text>
+                <Text
+                  style={[styles.kpiValue, styles.textMint]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {formatMoneyDisplay(kpis.totalInflows, reportCurrency)}
+                </Text>
+                <Text style={styles.kpiMeta}>{kpis.dayCount}d window</Text>
+              </GlassCard>
+
+              <GlassCard style={styles.kpiCard} tone={warningTone} padding={14}>
+                <Text style={styles.kpiLabel}>Outflows & Warnings</Text>
+                <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit>
+                  {formatMoneyDisplay(kpis.totalOutflows, reportCurrency)}
+                </Text>
+                <Text
+                  style={[
+                    styles.kpiMeta,
+                    kpis.shortfallCount > 0
+                      ? styles.textRose
+                      : kpis.belowBufferCount > 0
+                        ? styles.textAmber
+                        : null,
+                  ]}
+                >
+                  {kpis.shortfallCount} shortfall · {kpis.belowBufferCount} buffer
+                </Text>
+              </GlassCard>
+            </View>
+          </View>
+        </>
+      )}
+
+      {/* CM2 Forecast Card (Independent of Cash-Flow Errors) */}
+      <GlassCard tone="indigo" padding={16}>
+        <View style={styles.forecastHeader}>
+          <View style={styles.forecastTitleWrap}>
+            <View style={styles.forecastTitleRow}>
+              <Ionicons name="analytics-outline" size={18} color={COLORS.violetLight} />
+              <Text style={TYPOGRAPHY.h3}>CM2 Conditional Forecast</Text>
+            </View>
+            <Text style={styles.forecastSub}>
+              Conformal 80% & 95% intervals from daily closing cash
+            </Text>
+          </View>
+
+          <Pressable
+            style={({ pressed }) => [
+              styles.iconActionBtn,
+              pressed && styles.btnPressed,
+            ]}
+            onPress={() => setForecastNonce((n) => n + 1)}
+            disabled={forecastLoading}
+            accessibilityRole="button"
+            accessibilityLabel="Retry or refresh forecast"
+          >
+            {forecastLoading ? (
+              <ActivityIndicator size="small" color={COLORS.violetLight} />
+            ) : (
+              <Ionicons name="refresh-outline" size={18} color={COLORS.textPrimary} />
+            )}
+          </Pressable>
+        </View>
+
+        {/* Horizontal scrollable model picker chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.modelStrip}
+        >
+          {FORECAST_MODELS.map((m) => {
+            const active = model === m.id;
+            return (
+              <Pressable
+                key={m.id}
+                style={({ pressed }) => [
+                  styles.modelChip,
+                  active && styles.modelChipActive,
+                  pressed && styles.btnPressed,
+                ]}
+                onPress={() => setModel(m.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.modelChipText, active && styles.modelChipTextActive]}>
+                  {m.shortLabel}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {forecastLoading && !forecast && (
+          <View style={styles.forecastLoadingBox}>
+            <ActivityIndicator size="small" color={COLORS.violetLight} />
+            <Text style={styles.loadingText}>Running conditional forecast…</Text>
+          </View>
+        )}
+
+        {forecastError && (
+          <GlassCard tone="amber" padding={14} style={styles.forecastErrorCard}>
+            <View style={styles.errorHeader}>
+              <Ionicons name="warning-outline" size={18} color={COLORS.amberLight} />
+              <Text style={styles.forecastErrorTitle}>
+                Forecast unavailable ({forecastError.status || 'Error'})
+              </Text>
+            </View>
+            <Text style={styles.errorBody}>{getFriendlyErrorMessage(forecastError)}</Text>
+            <Pressable
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.btnPressed]}
+              onPress={() => setForecastNonce((n) => n + 1)}
+              accessibilityRole="button"
+            >
+              <Ionicons name="refresh-outline" size={15} color={COLORS.textPrimary} />
+              <Text style={styles.retryBtnText}>Retry Forecast</Text>
+            </Pressable>
+          </GlassCard>
+        )}
+
+        {forecast && (
+          <View style={styles.forecastBody}>
+            {/* Model capability & provenance pills */}
+            <View style={styles.badgeRow}>
+              {Boolean(forecast.model?.version) && (
+                <Badge tone="indigo" label={forecast.model.version} />
+              )}
+              {Boolean(forecast.model?.usesOpenInvoices) && (
+                <Badge tone="mint" label="Invoice-Aware ML" />
+              )}
+              {forecast.model?.openInvoiceCount != null && (
+                <Badge
+                  tone="neutral"
+                  label={`Open Invoices: ${forecast.model.openInvoiceCount}`}
+                />
+              )}
+              {forecast.historyDays != null && (
+                <Badge tone="neutral" label={`${forecast.historyDays}d history`} />
+              )}
+            </View>
+
+            {/* Compact ensemble weights */}
+            {ensembleWeightRows.length > 0 && (
+              <GlassCard tone="inset" padding={12}>
+                <Text style={styles.weightsTitle}>Ensemble Weights</Text>
+                {ensembleWeightRows.map((row) => (
+                  <View key={row.horizon} style={styles.weightRow}>
+                    <Text style={styles.weightHorizon}>+{row.horizon}d</Text>
+                    <Text style={styles.weightValues}>
+                      {row.members.map((m) => `${m.member} ${m.percentText}`).join(' · ')}
+                    </Text>
+                  </View>
+                ))}
+              </GlassCard>
+            )}
+
+            {/* 7-day & 30-day Horizon Cards */}
+            <View style={styles.horizonList}>
+              {sortedForecasts.map((item) => {
+                const fcCurrency = forecast.currency || reportCurrency;
+                return (
+                  <GlassCard key={item.horizonDays} tone="inset" padding={14}>
+                    <View style={styles.horizonTop}>
+                      <View>
+                        <Text style={styles.horizonLabel}>+{item.horizonDays} Day Horizon</Text>
+                        <Text style={styles.horizonDate}>{item.targetDate}</Text>
+                      </View>
+                      <Text style={styles.horizonPoint}>
+                        {formatMoneyDisplay(item.predictedClosingBalance, fcCurrency)}
+                      </Text>
+                    </View>
+
+                    <View style={styles.intervalRows}>
+                      <View style={styles.intervalRow}>
+                        <Text style={styles.intervalTag}>80% CI</Text>
+                        <Text style={styles.intervalRange}>
+                          {formatMoneyDisplay(item.interval80?.lower, fcCurrency)} →{' '}
+                          {formatMoneyDisplay(item.interval80?.upper, fcCurrency)}
+                        </Text>
+                      </View>
+                      <View style={styles.intervalRow}>
+                        <Text style={styles.intervalTag}>95% CI</Text>
+                        <Text style={styles.intervalRange}>
+                          {formatMoneyDisplay(item.interval95?.lower, fcCurrency)} →{' '}
+                          {formatMoneyDisplay(item.interval95?.upper, fcCurrency)}
+                        </Text>
+                      </View>
+                    </View>
+                  </GlassCard>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {/* Conditional-estimate disclaimer */}
+        <View style={styles.disclaimerWrap}>
+          <Ionicons name="information-circle-outline" size={15} color={COLORS.textMuted} />
+          <Text style={styles.disclaimerText}>
+            {forecast?.disclaimer || CASH_FLOW_DISCLAIMER}
+          </Text>
+        </View>
+      </GlassCard>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: {
+    flex: 1,
+  },
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: SPACING.xxl + 12,
+    gap: SPACING.md,
+  },
+  emptyContent: {
+    padding: SPACING.lg,
+    paddingTop: SPACING.xxl,
+  },
+  emptyIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: COLORS.mintSoft,
+    borderWidth: 1,
+    borderColor: COLORS.mintBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: SPACING.md,
+  },
+  emptyTitle: {
+    ...TYPOGRAPHY.h2,
+    marginBottom: SPACING.sm,
+  },
+  emptyBody: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.lg,
+  },
+  emptyActions: {
+    gap: SPACING.sm,
+  },
+  primaryBtn: {
+    minHeight: 48,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.mint,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.lg,
+  },
+  primaryBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#06121A',
+  },
+  presetBtn: {
+    minHeight: 48,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.amberSoft,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.lg,
+  },
+  presetBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.amberLight,
+  },
+  btnPressed: {
+    opacity: 0.78,
+  },
+  loadingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
+  loadingText: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textMuted,
+  },
+  errorHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  errorTitle: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.roseLight,
+  },
+  forecastErrorTitle: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.amberLight,
+  },
+  errorBody: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.md,
+  },
+  retryBtn: {
+    minHeight: 44,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.glassStrong,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorderStrong,
+  },
+  retryBtnText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  heroHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm,
+  },
+  heroTitleCol: {
+    flex: 1,
+  },
+  heroLabel: {
+    ...TYPOGRAPHY.label,
+    marginBottom: 2,
+  },
+  heroSub: {
+    ...TYPOGRAPHY.caption,
+  },
+  monoText: {
+    fontFamily: monoFont,
+    color: COLORS.textSecondary,
+  },
+  heroBadges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 6,
+  },
+  heroAmountRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    marginBottom: SPACING.xs,
+  },
+  kpiGrid: {
+    gap: SPACING.sm,
+  },
+  kpiRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  kpiCard: {
+    flex: 1,
+  },
+  kpiLabel: {
+    ...TYPOGRAPHY.label,
+    fontSize: 10.5,
+    marginBottom: 6,
+  },
+  kpiValue: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    ...tabularNums,
+    marginBottom: 4,
+  },
+  kpiMeta: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 11.5,
+  },
+  textMint: {
+    color: COLORS.mint,
+  },
+  textRose: {
+    color: COLORS.roseLight,
+  },
+  textAmber: {
+    color: COLORS.amberLight,
+  },
+  forecastHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+  },
+  forecastTitleWrap: {
+    flex: 1,
+  },
+  forecastTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 2,
+  },
+  forecastSub: {
+    ...TYPOGRAPHY.caption,
+  },
+  iconActionBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.glassBg,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modelStrip: {
+    gap: 8,
+    paddingVertical: SPACING.md,
+  },
+  modelChip: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.glassBg,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modelChipActive: {
+    backgroundColor: COLORS.indigoSoft,
+    borderColor: COLORS.indigoBorder,
+  },
+  modelChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  modelChipTextActive: {
+    color: COLORS.textPrimary,
+  },
+  forecastLoadingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingVertical: SPACING.md,
+  },
+  forecastErrorCard: {
+    marginTop: SPACING.xs,
+  },
+  forecastBody: {
+    gap: SPACING.md,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  weightsTitle: {
+    ...TYPOGRAPHY.label,
+    fontSize: 10.5,
+    marginBottom: 6,
+  },
+  weightRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+    marginTop: 3,
+  },
+  weightHorizon: {
+    fontFamily: monoFont,
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.violetLight,
+    ...tabularNums,
+  },
+  weightValues: {
+    flex: 1,
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    ...tabularNums,
+  },
+  horizonList: {
+    gap: SPACING.sm,
+  },
+  horizonTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: SPACING.sm,
+  },
+  horizonLabel: {
+    ...TYPOGRAPHY.label,
+    color: COLORS.violetLight,
+  },
+  horizonDate: {
+    fontFamily: monoFont,
+    fontSize: 12,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  horizonPoint: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    ...tabularNums,
+  },
+  intervalRows: {
+    gap: 4,
+    paddingTop: SPACING.xs,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  intervalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  intervalTag: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '600',
+    color: COLORS.textMuted,
+  },
+  intervalRange: {
+    fontSize: 12.5,
+    color: COLORS.textSecondary,
+    ...tabularNums,
+  },
+  disclaimerWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginTop: SPACING.md,
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  disclaimerText: {
+    flex: 1,
+    ...TYPOGRAPHY.caption,
+    fontSize: 11.5,
+    color: COLORS.textMuted,
+  },
+});
+
+export default OverviewScreen;
