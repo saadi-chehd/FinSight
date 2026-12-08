@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, FlaskConical, Info, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, FlaskConical, Info, ShieldAlert } from 'lucide-react';
 import { getFriendlyErrorMessage } from '../api/finsightApi';
 import { isSyntheticSme } from '../utils/money';
 
@@ -23,7 +23,7 @@ export function SyntheticProvenanceBanner({ smeName }) {
 
 export function DisclaimerBanner({ title = 'Conditional Analysis Notice', text, variant = 'disclaimer' }) {
   if (!text) return null;
-  const Icon = variant === 'governance' ? ShieldCheck : Info;
+  const Icon = variant === 'governance' ? ShieldAlert : Info;
   const cls = variant === 'governance' ? 'banner banner-governance' : 'banner banner-disclaimer';
   return (
     <div className={cls} role="note">

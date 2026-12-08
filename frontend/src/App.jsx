@@ -8,6 +8,7 @@ import {
   Landmark,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   TrendingUp,
 } from 'lucide-react';
 import { getBackendHealth, getDatabaseHealth, listSmes } from './api/finsightApi';
@@ -66,7 +67,9 @@ export function App() {
       const list = Array.isArray(data) ? data : [];
       setSmes(list);
       if (list.length > 0) {
-        setSelectedSmeId((prev) => (prev && list.some((s) => String(s.id) === String(prev)) ? prev : String(list[0].id)));
+        setSelectedSmeId((prev) =>
+          prev && list.some((s) => String(s.id) === String(prev)) ? prev : String(list[0].id),
+        );
       }
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -177,274 +180,373 @@ export function App() {
     });
   };
 
+  const handleRefreshAll = () => {
+    refreshHealth();
+    loadSmes();
+  };
+
   return (
     <div className="app-shell" data-workspace={workspace}>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand-group">
-            <div className="brand-mark" aria-hidden="true">
-              <Landmark size={19} />
-            </div>
-            <div>
-              <h1 className="brand-title">FinSight + BankPilot</h1>
-              <p className="brand-subtitle">
-                Deterministic Liquidity Analytics, Scenario Simulation &amp; Governed SME Review
-              </p>
-            </div>
-          </div>
+      {/* Floating Left Glass Navigation Rail */}
+      <aside className="left-rail no-print" aria-label="Primary Navigation">
+        <button
+          type="button"
+          className="rail-brand"
+          onClick={() => {
+            setWorkspace('finsight');
+            setActiveTab('cashflow');
+          }}
+          title="FinSight + BankPilot"
+          aria-label="FinSight Home"
+        >
+          <Sparkles size={20} />
+        </button>
 
-          <nav className="mode-switcher" aria-label="Workspace Mode">
-            <button
-              type="button"
-              className={`mode-btn ${workspace === 'finsight' ? 'active-finsight' : ''}`}
-              onClick={() => setWorkspace('finsight')}
-            >
-              <TrendingUp size={15} />
-              FinSight SME Workspace
-            </button>
-            <button
-              type="button"
-              className={`mode-btn ${workspace === 'bankpilot' ? 'active-bankpilot' : ''}`}
-              onClick={() => setWorkspace('bankpilot')}
-            >
-              <Building2 size={15} />
-              BankPilot Analyst Review
-            </button>
-          </nav>
+        <nav className="rail-nav" aria-label="Workspace Sections">
+          <button
+            type="button"
+            className={`rail-btn ${workspace === 'finsight' && activeTab === 'cashflow' ? 'active' : ''}`}
+            data-tooltip="Cash Flow & Forecast"
+            aria-label="Cash Flow & Forecast"
+            onClick={() => {
+              setWorkspace('finsight');
+              setActiveTab('cashflow');
+            }}
+          >
+            <Activity size={19} />
+          </button>
 
-          <div className="health-cluster" aria-label="System Health">
-            <span className="health-pill" title="Java Spring Backend (/api/health)">
-              <span className={`health-dot ${health.backend}`} />
-              Backend: {health.backend.toUpperCase()}
-            </span>
-            <span className="health-pill" title="PostgreSQL Database (/api/health/database)">
-              <span className={`health-dot ${health.database}`} />
-              Database: {health.database.toUpperCase()}
-            </span>
-            <button
-              type="button"
-              className="icon-btn-dark"
-              onClick={() => {
-                refreshHealth();
-                loadSmes();
-              }}
-              title="Refresh system health and SMEs"
-              aria-label="Refresh system health and SMEs"
-            >
-              <RefreshCw size={14} />
-            </button>
+          <button
+            type="button"
+            className={`rail-btn ${workspace === 'finsight' && activeTab === 'invoices' ? 'active' : ''}`}
+            data-tooltip="Invoices & Ledger"
+            aria-label="Invoices & Ledger"
+            onClick={() => {
+              setWorkspace('finsight');
+              setActiveTab('invoices');
+            }}
+          >
+            <FileSpreadsheet size={19} />
+          </button>
+
+          <button
+            type="button"
+            className={`rail-btn ${workspace === 'finsight' && activeTab === 'scenarios' ? 'active' : ''}`}
+            data-tooltip="Scenario Simulator"
+            aria-label="Scenario Simulator"
+            onClick={() => {
+              setWorkspace('finsight');
+              setActiveTab('scenarios');
+            }}
+          >
+            <GitBranch size={19} />
+          </button>
+
+          <button
+            type="button"
+            className={`rail-btn ${workspace === 'bankpilot' ? 'active' : ''}`}
+            data-tooltip="BankPilot Review"
+            aria-label="BankPilot Review"
+            onClick={() => setWorkspace('bankpilot')}
+          >
+            <Building2 size={19} />
+          </button>
+        </nav>
+
+        <div className="rail-footer">
+          <div className="rail-status-stack" title={`Backend: ${health.backend.toUpperCase()} · DB: ${health.database.toUpperCase()}`}>
+            <span className={`health-dot ${health.backend}`} aria-label={`Backend ${health.backend}`} />
+            <span className={`health-dot ${health.database}`} aria-label={`Database ${health.database}`} />
           </div>
+          <button
+            type="button"
+            className="icon-btn-dark"
+            onClick={handleRefreshAll}
+            title="Refresh system health and SMEs"
+            aria-label="Rail refresh system health and SMEs"
+          >
+            <RefreshCw size={14} />
+          </button>
         </div>
-      </header>
+      </aside>
 
-      <main className="main-container">
-        {smesError && (
-          <ApiErrorAlert
-            error={smesError}
-            title="Unable to load SME registry"
-            onRetry={() => loadSmes()}
-          />
-        )}
+      <div className="workspace-column">
+        <header className="topbar">
+          <div className="topbar-inner">
+            <div className="brand-group">
+              <div className="brand-mark" aria-hidden="true">
+                <Landmark size={19} />
+              </div>
+              <div>
+                <h1 className="brand-title">FinSight + BankPilot</h1>
+                <p className="brand-subtitle">
+                  {workspace === 'bankpilot'
+                    ? 'Human-Governed Multi-SME Portfolio Review & Audited Provenance'
+                    : 'Deterministic Liquidity Analytics, Scenario Simulation & Conformal Forecasting'}
+                </p>
+              </div>
+            </div>
 
-        {workspace === 'finsight' ? (
-          <>
-            <section className="control-card no-print" aria-label="SME and Explicit Opening Cash Controls">
-              <div className="control-header">
-                <div className="control-title-group">
-                  <SlidersHorizontal size={16} color="var(--accent-primary)" />
-                  <h2 className="control-title">SME Context &amp; Explicit Opening Cash Input</h2>
-                  {selectedSme && <Badge tone="indigo">Currency: {selectedSme.currency}</Badge>}
-                  {committedParams ? (
-                    <Badge tone="green">
-                      Active: {committedParams.openingAmount} {committedParams.currency} ({committedParams.openingDate} →{' '}
-                      {committedParams.endDate})
-                    </Badge>
-                  ) : (
-                    <Badge tone="amber">Opening cash required (never defaulted to 0.00)</Badge>
+            <div className="topbar-right">
+              <nav className="mode-switcher" aria-label="Workspace Mode">
+                <button
+                  type="button"
+                  className={`mode-btn ${workspace === 'finsight' ? 'active-finsight' : ''}`}
+                  onClick={() => setWorkspace('finsight')}
+                >
+                  <TrendingUp size={15} />
+                  FinSight SME Workspace
+                </button>
+                <button
+                  type="button"
+                  className={`mode-btn ${workspace === 'bankpilot' ? 'active-bankpilot' : ''}`}
+                  onClick={() => setWorkspace('bankpilot')}
+                >
+                  <Building2 size={15} />
+                  BankPilot Analyst Review
+                </button>
+              </nav>
+
+              <div className="health-cluster" aria-label="System Health">
+                <span className="health-pill" title="Java Spring Backend (/api/health)">
+                  <span className={`health-dot ${health.backend}`} />
+                  Backend: {health.backend.toUpperCase()}
+                </span>
+                <span className="health-pill" title="PostgreSQL Database (/api/health/database)">
+                  <span className={`health-dot ${health.database}`} />
+                  Database: {health.database.toUpperCase()}
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn-dark"
+                  onClick={handleRefreshAll}
+                  title="Refresh system health and SMEs"
+                  aria-label="Refresh system health and SMEs"
+                >
+                  <RefreshCw size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <main className="main-container">
+          {smesError && (
+            <ApiErrorAlert
+              error={smesError}
+              title="Unable to load SME registry"
+              onRetry={() => loadSmes()}
+            />
+          )}
+
+          {workspace === 'finsight' ? (
+            <>
+              <section className="control-card no-print" aria-label="SME and Explicit Opening Cash Controls">
+                <div className="control-header">
+                  <div className="control-title-group">
+                    <SlidersHorizontal size={16} color="var(--mint-400)" />
+                    <h2 className="control-title">SME Context &amp; Explicit Opening Cash Input</h2>
+                    {selectedSme && <Badge tone="indigo">Currency: {selectedSme.currency}</Badge>}
+                    {committedParams ? (
+                      <Badge tone="green">
+                        Active: {committedParams.openingAmount} {committedParams.currency} ({committedParams.openingDate} →{' '}
+                        {committedParams.endDate})
+                      </Badge>
+                    ) : (
+                      <Badge tone="amber">Opening cash required (never defaulted to 0.00)</Badge>
+                    )}
+                  </div>
+
+                  {selectedSme && fs1Preset && (
+                    <button
+                      type="button"
+                      className="btn btn-preset btn-sm"
+                      onClick={handleApplyFs1Preset}
+                      title="Populate documented synthetic FS1 opening inputs (FS1-20261018-A: 5000.00, B: 12000.00, C: 8000.00)"
+                    >
+                      <FlaskConical size={14} />
+                      Load FS1 Synthetic Preset ({fs1Preset.key}: {fs1Preset.openingAmount})
+                    </button>
                   )}
                 </div>
 
-                {selectedSme && fs1Preset && (
-                  <button
-                    type="button"
-                    className="btn btn-preset btn-sm"
-                    onClick={handleApplyFs1Preset}
-                    title="Populate documented synthetic FS1 opening inputs (FS1-20261018-A: 5000.00, B: 12000.00, C: 8000.00)"
-                  >
-                    <FlaskConical size={14} />
-                    Load FS1 Synthetic Preset ({fs1Preset.key}: {fs1Preset.openingAmount})
-                  </button>
-                )}
+                <form onSubmit={handleApplyOpening} noValidate>
+                  <div className="control-grid">
+                    <div className="field">
+                      <label className="field-label" htmlFor="sme-select">
+                        Selected SME
+                      </label>
+                      <select
+                        id="sme-select"
+                        className="select"
+                        value={selectedSmeId}
+                        disabled={smesLoading || smes.length === 0}
+                        onChange={(e) => {
+                          setSelectedSmeId(e.target.value);
+                          setValidationErrors({});
+                        }}
+                      >
+                        {smes.length === 0 ? (
+                          <option value="">{smesLoading ? 'Loading SMEs…' : 'No SMEs available'}</option>
+                        ) : (
+                          smes.map((sme) => (
+                            <option key={sme.id} value={sme.id}>
+                              #{sme.id} — {sme.name} ({sme.currency})
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label className="field-label" htmlFor="opening-date">
+                        Opening Date
+                      </label>
+                      <input
+                        id="opening-date"
+                        type="date"
+                        className={`input ${validationErrors.openingDate ? 'input-error' : ''}`}
+                        value={currentDraft.openingDate}
+                        onChange={(e) => updateDraftField('openingDate', e.target.value)}
+                      />
+                      {validationErrors.openingDate && (
+                        <span className="field-error">{validationErrors.openingDate}</span>
+                      )}
+                    </div>
+
+                    <div className="field">
+                      <label className="field-label" htmlFor="opening-amount">
+                        Opening Balance (Exact 2 Decimals)
+                      </label>
+                      <input
+                        id="opening-amount"
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="e.g. 5000.00"
+                        className={`input tabular-nums ${validationErrors.openingAmount ? 'input-error' : ''}`}
+                        value={currentDraft.openingAmount}
+                        onChange={(e) => updateDraftField('openingAmount', e.target.value)}
+                      />
+                      {validationErrors.openingAmount && (
+                        <span className="field-error">{validationErrors.openingAmount}</span>
+                      )}
+                    </div>
+
+                    <div className="field">
+                      <label className="field-label" htmlFor="opening-currency">
+                        Currency
+                      </label>
+                      <select
+                        id="opening-currency"
+                        className="select"
+                        value={selectedSme?.currency || currentDraft.currency}
+                        disabled
+                        title="Currency must match the selected SME currency"
+                      >
+                        {SUPPORTED_CURRENCIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label className="field-label" htmlFor="end-date">
+                        End / Cutoff Date
+                      </label>
+                      <input
+                        id="end-date"
+                        type="date"
+                        className={`input ${validationErrors.endDate ? 'input-error' : ''}`}
+                        value={currentDraft.endDate}
+                        onChange={(e) => updateDraftField('endDate', e.target.value)}
+                      />
+                      {validationErrors.endDate && <span className="field-error">{validationErrors.endDate}</span>}
+                    </div>
+
+                    <div className="btn-row">
+                      <button type="submit" className="btn btn-primary" disabled={!selectedSme}>
+                        Apply Opening Cash
+                      </button>
+                      {committedParams && (
+                        <button type="button" className="btn btn-secondary" onClick={handleClearOpening}>
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </form>
+              </section>
+
+              <SyntheticProvenanceBanner smeName={selectedSme?.name} />
+
+              <div className="tabs-bar no-print" role="tablist" aria-label="FinSight Views">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'cashflow'}
+                  className={`tab-btn ${activeTab === 'cashflow' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('cashflow')}
+                >
+                  <Activity size={15} />
+                  Cash Flow &amp; Forecast
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'invoices'}
+                  className={`tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('invoices')}
+                >
+                  <FileSpreadsheet size={15} />
+                  Invoices &amp; Ledger
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'scenarios'}
+                  className={`tab-btn ${activeTab === 'scenarios' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('scenarios')}
+                >
+                  <GitBranch size={15} />
+                  Scenario Simulator
+                </button>
               </div>
 
-              <form onSubmit={handleApplyOpening} noValidate>
-                <div className="control-grid">
-                  <div className="field">
-                    <label className="field-label" htmlFor="sme-select">
-                      Selected SME
-                    </label>
-                    <select
-                      id="sme-select"
-                      className="select"
-                      value={selectedSmeId}
-                      disabled={smesLoading || smes.length === 0}
-                      onChange={(e) => {
-                        setSelectedSmeId(e.target.value);
-                        setValidationErrors({});
-                      }}
-                    >
-                      {smes.length === 0 ? (
-                        <option value="">{smesLoading ? 'Loading SMEs…' : 'No SMEs available'}</option>
-                      ) : (
-                        smes.map((sme) => (
-                          <option key={sme.id} value={sme.id}>
-                            #{sme.id} — {sme.name} ({sme.currency})
-                          </option>
-                        ))
-                      )}
-                    </select>
-                  </div>
-
-                  <div className="field">
-                    <label className="field-label" htmlFor="opening-date">
-                      Opening Date
-                    </label>
-                    <input
-                      id="opening-date"
-                      type="date"
-                      className={`input ${validationErrors.openingDate ? 'input-error' : ''}`}
-                      value={currentDraft.openingDate}
-                      onChange={(e) => updateDraftField('openingDate', e.target.value)}
+              {!selectedSme && !smesLoading ? (
+                <EmptyState
+                  title="No SME records found"
+                  description="Load SME data into PostgreSQL (for example via the manual FS1 synthetic data CLI) and click refresh in the top bar."
+                />
+              ) : (
+                <>
+                  {activeTab === 'cashflow' && (
+                    <CashFlowForecastView
+                      sme={selectedSme}
+                      params={committedParams}
+                      onNavigateTab={setActiveTab}
+                      onApplyFs1Preset={fs1Preset ? handleApplyFs1Preset : null}
+                      fs1Preset={fs1Preset}
                     />
-                    {validationErrors.openingDate && (
-                      <span className="field-error">{validationErrors.openingDate}</span>
-                    )}
-                  </div>
-
-                  <div className="field">
-                    <label className="field-label" htmlFor="opening-amount">
-                      Opening Balance (Exact 2 Decimals)
-                    </label>
-                    <input
-                      id="opening-amount"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="e.g. 5000.00"
-                      className={`input tabular-nums ${validationErrors.openingAmount ? 'input-error' : ''}`}
-                      value={currentDraft.openingAmount}
-                      onChange={(e) => updateDraftField('openingAmount', e.target.value)}
+                  )}
+                  {activeTab === 'invoices' && (
+                    <InvoicesLedgerView
+                      sme={selectedSme}
+                      defaultAsOfDate={committedParams?.endDate || ''}
+                      defaultFrom={committedParams?.openingDate || ''}
+                      defaultTo={committedParams?.endDate || ''}
                     />
-                    {validationErrors.openingAmount && (
-                      <span className="field-error">{validationErrors.openingAmount}</span>
-                    )}
-                  </div>
-
-                  <div className="field">
-                    <label className="field-label" htmlFor="opening-currency">
-                      Currency
-                    </label>
-                    <select
-                      id="opening-currency"
-                      className="select"
-                      value={selectedSme?.currency || currentDraft.currency}
-                      disabled
-                      title="Currency must match the selected SME currency"
-                    >
-                      {SUPPORTED_CURRENCIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="field">
-                    <label className="field-label" htmlFor="end-date">
-                      End / Cutoff Date
-                    </label>
-                    <input
-                      id="end-date"
-                      type="date"
-                      className={`input ${validationErrors.endDate ? 'input-error' : ''}`}
-                      value={currentDraft.endDate}
-                      onChange={(e) => updateDraftField('endDate', e.target.value)}
-                    />
-                    {validationErrors.endDate && <span className="field-error">{validationErrors.endDate}</span>}
-                  </div>
-
-                  <div className="btn-row">
-                    <button type="submit" className="btn btn-primary" disabled={!selectedSme}>
-                      Apply Opening Cash
-                    </button>
-                    {committedParams && (
-                      <button type="button" className="btn btn-secondary" onClick={handleClearOpening}>
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </form>
-            </section>
-
-            <SyntheticProvenanceBanner smeName={selectedSme?.name} />
-
-            <div className="tabs-bar no-print" role="tablist" aria-label="FinSight Views">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'cashflow'}
-                className={`tab-btn ${activeTab === 'cashflow' ? 'active' : ''}`}
-                onClick={() => setActiveTab('cashflow')}
-              >
-                <Activity size={15} />
-                Cash Flow &amp; Forecast
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'invoices'}
-                className={`tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
-                onClick={() => setActiveTab('invoices')}
-              >
-                <FileSpreadsheet size={15} />
-                Invoices &amp; Ledger
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'scenarios'}
-                className={`tab-btn ${activeTab === 'scenarios' ? 'active' : ''}`}
-                onClick={() => setActiveTab('scenarios')}
-              >
-                <GitBranch size={15} />
-                Scenario Simulator
-              </button>
-            </div>
-
-            {!selectedSme && !smesLoading ? (
-              <EmptyState
-                title="No SME records found"
-                description="Load SME data into PostgreSQL (for example via the manual FS1 synthetic data CLI) and click refresh in the top bar."
-              />
-            ) : (
-              <>
-                {activeTab === 'cashflow' && <CashFlowForecastView sme={selectedSme} params={committedParams} />}
-                {activeTab === 'invoices' && (
-                  <InvoicesLedgerView
-                    sme={selectedSme}
-                    defaultAsOfDate={committedParams?.endDate || ''}
-                    defaultFrom={committedParams?.openingDate || ''}
-                    defaultTo={committedParams?.endDate || ''}
-                  />
-                )}
-                {activeTab === 'scenarios' && <ScenarioSimulatorView sme={selectedSme} params={committedParams} />}
-              </>
-            )}
-          </>
-        ) : (
-          <BankPilotView smes={smes} smesLoading={smesLoading} smesError={smesError} />
-        )}
-      </main>
+                  )}
+                  {activeTab === 'scenarios' && <ScenarioSimulatorView sme={selectedSme} params={committedParams} />}
+                </>
+              )}
+            </>
+          ) : (
+            <BankPilotView smes={smes} smesLoading={smesLoading} smesError={smesError} />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
