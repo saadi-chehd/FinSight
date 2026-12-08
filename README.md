@@ -125,6 +125,30 @@ npm --prefix frontend run dev
 
 Open `http://127.0.0.1:5173`. Vite proxies `/api` to Java; no browser-side database credentials are used. Ctrl+C stops each application. If ports change, update `.env` and `VITE_BACKEND_TARGET` consistently. `vite preview` serves the static build without the development API proxy.
 
+## Mobile App (React Native / Expo Go)
+
+The standalone Expo app in `mobile/` connects directly to Spring Boot (`/api/*`) on the same LAN with zero custom native builds required.
+
+1. Terminal 1 — Java (bind to `0.0.0.0` so a physical phone on Wi-Fi can reach port `8080`, requires PostgreSQL):
+
+```sh
+set -a && source .env && set +a && BACKEND_HOST=0.0.0.0 java -jar backend/target/backend-0.0.1-SNAPSHOT.jar
+```
+
+2. Terminal 2 — Python Forecasting Service:
+
+```sh
+set -a && source .env && set +a && forecasting/.venv/bin/python -m uvicorn forecasting.app.main:app --host 127.0.0.1 --port "${FORECAST_PORT:-8000}"
+```
+
+3. Terminal 3 — Expo Go (install once with `npm --prefix mobile install --cache .cache/npm`, then launch QR code):
+
+```sh
+npm --prefix mobile start
+```
+
+Scan the QR code in Expo Go (iOS/Android on the same Wi-Fi). The app auto-detects your Mac's LAN IP from Expo `hostUri`; you can also override it via `EXPO_PUBLIC_API_BASE_URL` or the collapsible **Backend Server URL** input on the Sign In screen. Run mobile unit tests with `npm --prefix mobile test`.
+
 ## Additional checks
 
 With root `.env` exported:
@@ -143,6 +167,7 @@ The auth script verifies password enforcement and development/test isolation usi
 ## Repository
 
 - `frontend/`: React 19 + Vite FinSight & BankPilot web dashboard and Vitest unit/component tests.
+- `mobile/`: Standalone React Native (Expo Go) FinSight & BankPilot mobile app and Jest unit tests.
 - `backend/`: Spring MVC, JDBC persistence, pure financial & scenario calculations, forecast bridge, Flyway integration, and unit/PostgreSQL tests.
 - `forecasting/`: FastAPI `/forecast` & `/health` service, `CM1` forecasting models, conformal interval calibration, and offline evaluation experiments/tests.
 - `database/migrations/`: authoritative versioned/repeatable SQL, packaged into the Java JAR.

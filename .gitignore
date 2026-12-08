@@ -4,6 +4,8 @@
 !.env.example
 # Generated dependencies and artifacts
 node_modules/
+mobile/node_modules/
+mobile/.expo/
 dist/
 .venv/
 __pycache__/
