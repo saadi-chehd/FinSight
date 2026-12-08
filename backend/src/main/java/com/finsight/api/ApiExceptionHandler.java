@@ -1,5 +1,6 @@
 package com.finsight.api;
 
+import com.finsight.auth.AuthException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,6 +33,11 @@ public class ApiExceptionHandler {
             safeMessage(ex.getMessage(), "Downstream service error"),
             request.getRequestURI()
         ));
+    }
+
+    @ExceptionHandler(AuthException.class)
+    public ResponseEntity<ApiError> handleAuth(AuthException ex, HttpServletRequest request) {
+        return build(ex.status(), ex.error(), safeMessage(ex.getMessage(), "Authentication failed"), request);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

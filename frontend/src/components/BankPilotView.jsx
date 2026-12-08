@@ -8,6 +8,7 @@ import {
   FlaskConical,
   Play,
   Printer,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   BANKPILOT_GOVERNANCE_STATEMENT,
@@ -565,11 +566,13 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
 
   return (
     <div className="section-stack">
-      <DisclaimerBanner
-        variant="governance"
-        title="Human-Governed Financial Review Boundary"
-        text={BANKPILOT_GOVERNANCE_STATEMENT}
-      />
+      <div className="banner banner-governance governance-banner-sleek" role="note">
+        <ShieldAlert size={17} className="banner-icon" aria-hidden="true" />
+        <div className="banner-content">
+          <p className="banner-title">Human-Governed Financial Review Boundary</p>
+          <p className="banner-text">{BANKPILOT_GOVERNANCE_STATEMENT}</p>
+        </div>
+      </div>
 
       {smesError && smes.length === 0 && (
         <ApiErrorAlert error={smesError} title="Unable to load SME registry" />
@@ -705,15 +708,10 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
               <thead>
                 <tr>
                   <th>SME &amp; Currency</th>
-                  <th>Opening Date</th>
-                  <th>Opening Amount</th>
-                  <th>End / Cutoff Date</th>
-                  <th className="num">Ending Cash</th>
-                  <th className="num">Minimum Cash</th>
-                  <th className="num">Liquidity Warnings</th>
-                  <th className="num">Overdue Receivables</th>
-                  <th className="num">Overdue Payables</th>
-                  <th className="num">Status Mismatches</th>
+                  <th>Opening Window &amp; Cash</th>
+                  <th className="num">Cash Position (End / Min)</th>
+                  <th className="num">Warnings / Mismatches</th>
+                  <th className="num">Overdue AR / AP</th>
                   <th>Forecast (7d / 30d &amp; 95% Lower)</th>
                   <th className="no-print">Actions</th>
                 </tr>
@@ -763,47 +761,48 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                       </td>
 
                       <td>
-                        <div className="field" style={{ minWidth: 135 }}>
-                          <input
-                            type="date"
-                            aria-label={`Opening date for ${sme.name}`}
-                            className={`input ${rowErrors.openingDate ? 'input-error' : ''}`}
-                            value={draft.openingDate}
-                            onChange={(e) => updateRowDraft(sme.id, 'openingDate', e.target.value)}
-                          />
-                          {rowErrors.openingDate && (
-                            <span className="field-error">{rowErrors.openingDate}</span>
-                          )}
-                        </div>
-                      </td>
+                        <div className="bankpilot-inputs-stack">
+                          <div className="field">
+                            <span className="bankpilot-stat-tag">Opening Date</span>
+                            <input
+                              type="date"
+                              aria-label={`Opening date for ${sme.name}`}
+                              className={`input ${rowErrors.openingDate ? 'input-error' : ''}`}
+                              value={draft.openingDate}
+                              onChange={(e) => updateRowDraft(sme.id, 'openingDate', e.target.value)}
+                            />
+                            {rowErrors.openingDate && (
+                              <span className="field-error">{rowErrors.openingDate}</span>
+                            )}
+                          </div>
 
-                      <td>
-                        <div className="field" style={{ minWidth: 130 }}>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            placeholder="Explicit amount"
-                            aria-label={`Opening amount for ${sme.name}`}
-                            className={`input tabular-nums ${rowErrors.openingAmount ? 'input-error' : ''}`}
-                            value={draft.openingAmount}
-                            onChange={(e) => updateRowDraft(sme.id, 'openingAmount', e.target.value)}
-                          />
-                          {rowErrors.openingAmount && (
-                            <span className="field-error">{rowErrors.openingAmount}</span>
-                          )}
-                        </div>
-                      </td>
+                          <div className="field">
+                            <span className="bankpilot-stat-tag">Opening Cash</span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="Explicit amount"
+                              aria-label={`Opening amount for ${sme.name}`}
+                              className={`input tabular-nums ${rowErrors.openingAmount ? 'input-error' : ''}`}
+                              value={draft.openingAmount}
+                              onChange={(e) => updateRowDraft(sme.id, 'openingAmount', e.target.value)}
+                            />
+                            {rowErrors.openingAmount && (
+                              <span className="field-error">{rowErrors.openingAmount}</span>
+                            )}
+                          </div>
 
-                      <td>
-                        <div className="field" style={{ minWidth: 135 }}>
-                          <input
-                            type="date"
-                            aria-label={`End date for ${sme.name}`}
-                            className={`input ${rowErrors.endDate ? 'input-error' : ''}`}
-                            value={draft.endDate}
-                            onChange={(e) => updateRowDraft(sme.id, 'endDate', e.target.value)}
-                          />
-                          {rowErrors.endDate && <span className="field-error">{rowErrors.endDate}</span>}
+                          <div className="field">
+                            <span className="bankpilot-stat-tag">End Date</span>
+                            <input
+                              type="date"
+                              aria-label={`End date for ${sme.name}`}
+                              className={`input ${rowErrors.endDate ? 'input-error' : ''}`}
+                              value={draft.endDate}
+                              onChange={(e) => updateRowDraft(sme.id, 'endDate', e.target.value)}
+                            />
+                            {rowErrors.endDate && <span className="field-error">{rowErrors.endDate}</span>}
+                          </div>
                         </div>
                       </td>
 
@@ -813,10 +812,21 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                         ) : analysis?.cashFlowError ? (
                           <Badge tone="red">CF Error</Badge>
                         ) : indicators?.endingCash != null ? (
-                          <div>
-                            <div className="kpi-value" style={{ fontSize: 13.5 }}>
-                              {formatMoneyDisplay(indicators.endingCash, sme.currency)}
+                          <div className="bankpilot-stat-stack">
+                            <div className="bankpilot-stat-line">
+                              <span className="bankpilot-stat-tag">End</span>
+                              <span className="kpi-value" style={{ fontSize: 13.5 }}>
+                                {formatMoneyDisplay(indicators.endingCash, sme.currency)}
+                              </span>
                             </div>
+                            {indicators.minCash && (
+                              <div className="bankpilot-stat-line">
+                                <span className="bankpilot-stat-tag">Min</span>
+                                <span className="kpi-value" style={{ fontSize: 13, fontWeight: 600 }}>
+                                  {formatMoneyDisplay(indicators.minCash.amount, sme.currency)}
+                                </span>
+                              </div>
+                            )}
                             <div className="kpi-meta">{indicators.endingCashDate}</div>
                           </div>
                         ) : (
@@ -827,51 +837,32 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                       <td className="num tabular-nums">
                         {isRowLoading ? (
                           '…'
-                        ) : indicators?.minCash ? (
-                          <div>
-                            <div className="kpi-value" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                              {formatMoneyDisplay(indicators.minCash.amount, sme.currency)}
-                            </div>
-                            <div className="kpi-meta">{indicators.minCash.date}</div>
-                          </div>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-
-                      <td className="num tabular-nums">
-                        {isRowLoading ? (
-                          '…'
-                        ) : indicators?.warningsCount != null ? (
-                          <Badge
-                            tone={
-                              indicators.shortfallCount > 0
-                                ? 'red'
-                                : indicators.warningsCount > 0
-                                  ? 'amber'
-                                  : 'green'
-                            }
-                          >
-                            {indicators.warningsCount}
-                          </Badge>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-
-                      <td className="num tabular-nums">
-                        {isRowLoading ? (
-                          '…'
-                        ) : analysis?.invoiceError ? (
-                          <Badge tone="red">Inv Error</Badge>
-                        ) : indicators?.overdueReceivables ? (
-                          <div>
-                            <div className="kpi-value" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                              {formatMoneyDisplay(indicators.overdueReceivables.amount, sme.currency)}
-                            </div>
-                            <div className="kpi-meta">
-                              {indicators.overdueReceivables.count} overdue
-                            </div>
+                        ) : indicators?.warningsCount != null || indicators?.statusMismatchCount != null ? (
+                          <div className="bankpilot-stat-stack" style={{ alignItems: 'flex-end' }}>
+                            {indicators?.warningsCount != null && (
+                              <div className="bankpilot-stat-line">
+                                <span className="bankpilot-stat-tag">Warn</span>
+                                <Badge
+                                  tone={
+                                    indicators.shortfallCount > 0
+                                      ? 'red'
+                                      : indicators.warningsCount > 0
+                                        ? 'amber'
+                                        : 'green'
+                                  }
+                                >
+                                  {indicators.warningsCount}
+                                </Badge>
+                              </div>
+                            )}
+                            {indicators?.statusMismatchCount != null && (
+                              <div className="bankpilot-stat-line">
+                                <span className="bankpilot-stat-tag">Mismatch</span>
+                                <Badge tone={indicators.statusMismatchCount > 0 ? 'amber' : 'neutral'}>
+                                  {indicators.statusMismatchCount}
+                                </Badge>
+                              </div>
+                            )}
                           </div>
                         ) : (
                           '—'
@@ -883,27 +874,29 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                           '…'
                         ) : analysis?.invoiceError ? (
                           <Badge tone="red">Inv Error</Badge>
-                        ) : indicators?.overduePayables ? (
-                          <div>
-                            <div className="kpi-value" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                              {formatMoneyDisplay(indicators.overduePayables.amount, sme.currency)}
-                            </div>
+                        ) : indicators?.overdueReceivables || indicators?.overduePayables ? (
+                          <div className="bankpilot-stat-stack">
+                            {indicators.overdueReceivables && (
+                              <div className="bankpilot-stat-line">
+                                <span className="bankpilot-stat-tag">AR</span>
+                                <span className="kpi-value" style={{ fontSize: 13, fontWeight: 600 }}>
+                                  {formatMoneyDisplay(indicators.overdueReceivables.amount, sme.currency)}
+                                </span>
+                              </div>
+                            )}
+                            {indicators.overduePayables && (
+                              <div className="bankpilot-stat-line">
+                                <span className="bankpilot-stat-tag">AP</span>
+                                <span className="kpi-value" style={{ fontSize: 13, fontWeight: 600 }}>
+                                  {formatMoneyDisplay(indicators.overduePayables.amount, sme.currency)}
+                                </span>
+                              </div>
+                            )}
                             <div className="kpi-meta">
-                              {indicators.overduePayables.count} overdue
+                              {indicators.overdueReceivables?.count ?? 0} AR ·{' '}
+                              {indicators.overduePayables?.count ?? 0} AP overdue
                             </div>
                           </div>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-
-                      <td className="num tabular-nums">
-                        {isRowLoading ? (
-                          '…'
-                        ) : indicators?.statusMismatchCount != null ? (
-                          <Badge tone={indicators.statusMismatchCount > 0 ? 'amber' : 'neutral'}>
-                            {indicators.statusMismatchCount}
-                          </Badge>
                         ) : (
                           '—'
                         )}
@@ -1154,181 +1147,195 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
             </div>
           )}
 
-          <div>
-            <h3 className="card-title" style={{ fontSize: 14, marginBottom: 10 }}>
-              Calculation Provenance
-            </h3>
-            <div className="table-wrap">
-              <table className="data-table">
-                <tbody>
-                  <tr>
-                    <th>SME ID</th>
-                    <td className="mono">{dossierSme.id}</td>
-                    <th>SME Name</th>
-                    <td>{dossierSme.name}</td>
-                  </tr>
-                  <tr>
-                    <th>Synthetic Data Flag</th>
-                    <td>
-                      {isSyntheticSme(dossierSme) ? (
-                        <Badge tone="amber">YES (FS1 Synthetic Exercise Data)</Badge>
-                      ) : (
-                        <Badge tone="neutral">NO (Standard SME)</Badge>
-                      )}
-                    </td>
-                    <th>Locked Currency</th>
-                    <td>
-                      <Badge tone="indigo">{dossierSme.currency}</Badge>
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Opening Date</th>
-                    <td className="mono">
-                      {dossierAnalysis?.params?.openingDate || dossierDraft.openingDate || '—'}
-                    </td>
-                    <th>Explicit Opening Amount</th>
-                    <td className="tabular-nums">
-                      {dossierAnalysis?.params?.openingAmount
-                        ? formatMoneyDisplay(
-                            dossierAnalysis.params.openingAmount,
-                            dossierSme.currency,
-                          )
-                        : dossierDraft.openingAmount
-                          ? formatMoneyDisplay(dossierDraft.openingAmount, dossierSme.currency)
-                          : '— (Not yet confirmed)'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>End / Cutoff Date</th>
-                    <td className="mono">
-                      {dossierAnalysis?.params?.endDate || dossierDraft.endDate || '—'}
-                    </td>
-                    <th>Warning Threshold</th>
-                    <td className="tabular-nums">
-                      {dossierAnalysis?.cashFlow?.warningThreshold != null
-                        ? formatMoneyDisplay(
-                            dossierAnalysis.cashFlow.warningThreshold,
-                            dossierSme.currency,
-                          )
-                        : '—'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Forecast Model &amp; Version</th>
-                    <td className="mono">
-                      {dossierForecastModel
-                        ? `${dossierForecastModel.name} (${dossierForecastModel.version || selectedModelMeta.version})`
-                        : `${selectedModelMeta.id} (${selectedModelMeta.version})`}
-                    </td>
-                    <th>Interval Method</th>
-                    <td className="mono">
-                      {dossierForecastModel?.intervalMethod ||
-                        'split_conformal_past_rolling_residuals'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>History Days</th>
-                    <td className="tabular-nums">
-                      {dossierAnalysis?.forecast?.historyDays ??
-                        dossierAnalysis?.cashFlow?.days?.length ??
-                        '—'}
-                    </td>
-                    <th>Audited Liquidity Warnings</th>
-                    <td className="tabular-nums">
-                      {dossierIndicators?.warningsCount != null
-                        ? `${dossierIndicators.warningsCount} (${dossierIndicators.shortfallCount} shortfall, ${dossierIndicators.bufferCount} buffer)`
-                        : '—'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Invoice-Aware Mode</th>
-                    <td>
-                      {dossierForecastModel ? (
-                        dossierForecastModel.usesOpenInvoices ? (
-                          <Badge tone="teal">Invoice-Aware ML</Badge>
-                        ) : (
-                          <Badge tone="neutral">Cash-Only</Badge>
-                        )
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <th>Open Invoice Count</th>
-                    <td className="tabular-nums">
-                      {dossierForecastModel?.openInvoiceCount != null
-                        ? dossierForecastModel.openInvoiceCount
-                        : '—'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Active Ensemble Members</th>
-                    <td className="mono">
-                      {dossierForecastModel?.activeMembers?.length > 0
-                        ? dossierForecastModel.activeMembers.join(', ')
-                        : '—'}
-                    </td>
-                    <th>Ensemble Horizon Weights</th>
-                    <td className="tabular-nums">
-                      {dossierEnsembleSummary || '—'}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+          <details open className="dossier-disclosure">
+            <summary className="dossier-disclosure-summary">
+              <span>Provenance &amp; Disclaimers</span>
+            </summary>
+            <div className="dossier-disclosure-body">
+              <div>
+                <h3 className="card-title" style={{ fontSize: 14, marginBottom: 10 }}>
+                  Calculation Provenance
+                </h3>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <tbody>
+                      <tr>
+                        <th>SME ID</th>
+                        <td className="mono">{dossierSme.id}</td>
+                        <th>SME Name</th>
+                        <td>{dossierSme.name}</td>
+                      </tr>
+                      <tr>
+                        <th>Synthetic Data Flag</th>
+                        <td>
+                          {isSyntheticSme(dossierSme) ? (
+                            <Badge tone="amber">YES (FS1 Synthetic Exercise Data)</Badge>
+                          ) : (
+                            <Badge tone="neutral">NO (Standard SME)</Badge>
+                          )}
+                        </td>
+                        <th>Locked Currency</th>
+                        <td>
+                          <Badge tone="indigo">{dossierSme.currency}</Badge>
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Opening Date</th>
+                        <td className="mono">
+                          {dossierAnalysis?.params?.openingDate || dossierDraft.openingDate || '—'}
+                        </td>
+                        <th>Explicit Opening Amount</th>
+                        <td className="tabular-nums">
+                          {dossierAnalysis?.params?.openingAmount
+                            ? formatMoneyDisplay(
+                                dossierAnalysis.params.openingAmount,
+                                dossierSme.currency,
+                              )
+                            : dossierDraft.openingAmount
+                              ? formatMoneyDisplay(dossierDraft.openingAmount, dossierSme.currency)
+                              : '— (Not yet confirmed)'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>End / Cutoff Date</th>
+                        <td className="mono">
+                          {dossierAnalysis?.params?.endDate || dossierDraft.endDate || '—'}
+                        </td>
+                        <th>Warning Threshold</th>
+                        <td className="tabular-nums">
+                          {dossierAnalysis?.cashFlow?.warningThreshold != null
+                            ? formatMoneyDisplay(
+                                dossierAnalysis.cashFlow.warningThreshold,
+                                dossierSme.currency,
+                              )
+                            : '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Forecast Model &amp; Version</th>
+                        <td className="mono">
+                          {dossierForecastModel
+                            ? `${dossierForecastModel.name} (${dossierForecastModel.version || selectedModelMeta.version})`
+                            : `${selectedModelMeta.id} (${selectedModelMeta.version})`}
+                        </td>
+                        <th>Interval Method</th>
+                        <td className="mono">
+                          {dossierForecastModel?.intervalMethod ||
+                            'split_conformal_past_rolling_residuals'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>History Days</th>
+                        <td className="tabular-nums">
+                          {dossierAnalysis?.forecast?.historyDays ??
+                            dossierAnalysis?.cashFlow?.days?.length ??
+                            '—'}
+                        </td>
+                        <th>Audited Liquidity Warnings</th>
+                        <td className="tabular-nums">
+                          {dossierIndicators?.warningsCount != null
+                            ? `${dossierIndicators.warningsCount} (${dossierIndicators.shortfallCount} shortfall, ${dossierIndicators.bufferCount} buffer)`
+                            : '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Invoice-Aware Mode</th>
+                        <td>
+                          {dossierForecastModel ? (
+                            dossierForecastModel.usesOpenInvoices ? (
+                              <Badge tone="teal">Invoice-Aware ML</Badge>
+                            ) : (
+                              <Badge tone="neutral">Cash-Only</Badge>
+                            )
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <th>Open Invoice Count</th>
+                        <td className="tabular-nums">
+                          {dossierForecastModel?.openInvoiceCount != null
+                            ? dossierForecastModel.openInvoiceCount
+                            : '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Active Ensemble Members</th>
+                        <td className="mono">
+                          {dossierForecastModel?.activeMembers?.length > 0
+                            ? dossierForecastModel.activeMembers.join(', ')
+                            : '—'}
+                        </td>
+                        <th>Ensemble Horizon Weights</th>
+                        <td className="tabular-nums">
+                          {dossierEnsembleSummary || '—'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <DisclaimerBanner
+                title="Deterministic Cash-Flow Disclaimer"
+                text={CASH_FLOW_DISCLAIMER}
+              />
+
+              {dossierAnalysis?.forecast?.disclaimer && (
+                <DisclaimerBanner
+                  title="Conditional Forecasting Disclaimer"
+                  text={dossierAnalysis.forecast.disclaimer}
+                />
+              )}
             </div>
-          </div>
+          </details>
 
-          <DisclaimerBanner
-            title="Deterministic Cash-Flow Disclaimer"
-            text={CASH_FLOW_DISCLAIMER}
-          />
+          <details open className="dossier-disclosure">
+            <summary className="dossier-disclosure-summary">
+              <span>Analyst Review Checklist &amp; Notes</span>
+            </summary>
+            <div className="dossier-disclosure-body">
+              <div className="grid-2">
+                <div>
+                  <h3 className="card-title" style={{ fontSize: 14, marginBottom: 10 }}>
+                    <CheckSquare size={15} color="var(--mint-400)" />
+                    Structured Analyst Review Checklist
+                  </h3>
+                  <div className="section-stack" style={{ gap: 8 }}>
+                    {ANALYST_CHECKLIST_ITEMS.map((item) => {
+                      const checked = Boolean(dossierChecklist[item.id]);
+                      return (
+                        <label key={item.id} className="checklist-item checkbox-label">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleChecklistItem(dossierSme.id, item.id)}
+                          />
+                          <span>{item.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
 
-          {dossierAnalysis?.forecast?.disclaimer && (
-            <DisclaimerBanner
-              title="Conditional Forecasting Disclaimer"
-              text={dossierAnalysis.forecast.disclaimer}
-            />
-          )}
-
-          <div className="grid-2">
-            <div>
-              <h3 className="card-title" style={{ fontSize: 14, marginBottom: 10 }}>
-                <CheckSquare size={15} color="var(--mint-400)" />
-                Structured Analyst Review Checklist
-              </h3>
-              <div className="section-stack" style={{ gap: 8 }}>
-                {ANALYST_CHECKLIST_ITEMS.map((item) => {
-                  const checked = Boolean(dossierChecklist[item.id]);
-                  return (
-                    <label key={item.id} className="checklist-item checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleChecklistItem(dossierSme.id, item.id)}
-                      />
-                      <span>{item.label}</span>
-                    </label>
-                  );
-                })}
+                <div className="field">
+                  <label className="card-title" htmlFor="bankpilot-analyst-notes" style={{ fontSize: 14, marginBottom: 4 }}>
+                    Analyst Review Notes
+                  </label>
+                  <textarea
+                    id="bankpilot-analyst-notes"
+                    className="textarea"
+                    rows={8}
+                    placeholder="Document manual statement verification, invoice mismatch follow-up, or conformal interval sensitivity notes..."
+                    value={dossierNotes}
+                    onChange={(e) => updateAnalystNotes(dossierSme.id, e.target.value)}
+                  />
+                  <span className="field-hint">
+                    Human-authored notes are included in the printed brief and exported Markdown dossier.
+                  </span>
+                </div>
               </div>
             </div>
-
-            <div className="field">
-              <label className="card-title" htmlFor="bankpilot-analyst-notes" style={{ fontSize: 14, marginBottom: 4 }}>
-                Analyst Review Notes
-              </label>
-              <textarea
-                id="bankpilot-analyst-notes"
-                className="textarea"
-                rows={8}
-                placeholder="Document manual statement verification, invoice mismatch follow-up, or conformal interval sensitivity notes..."
-                value={dossierNotes}
-                onChange={(e) => updateAnalystNotes(dossierSme.id, e.target.value)}
-              />
-              <span className="field-hint">
-                Human-authored notes are included in the printed brief and exported Markdown dossier.
-              </span>
-            </div>
-          </div>
+          </details>
         </section>
       )}
     </div>

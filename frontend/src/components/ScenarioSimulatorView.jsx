@@ -74,6 +74,9 @@ function formatScenarioInputsSummary(scenario, currency, invoiceMap) {
 }
 
 export function ScenarioSimulatorView({ sme, params }) {
+  const [workflowTab, setWorkflowTab] = useState('create');
+  const userPickedWorkflowTabRef = useRef(false);
+
   const [scenarios, setScenarios] = useState([]);
   const [scenariosLoading, setScenariosLoading] = useState(false);
   const [scenariosError, setScenariosError] = useState(null);
@@ -120,7 +123,11 @@ export function ScenarioSimulatorView({ sme, params }) {
       try {
         const data = await listScenarios(sme.id, signal);
         if (signal?.aborted) return;
-        setScenarios(Array.isArray(data) ? data : []);
+        const list = Array.isArray(data) ? data : [];
+        setScenarios(list);
+        if (!userPickedWorkflowTabRef.current && list.length > 0) {
+          setWorkflowTab('simulate');
+        }
       } catch (err) {
         if (err?.name !== 'AbortError') {
           setScenariosError(err);
@@ -165,6 +172,8 @@ export function ScenarioSimulatorView({ sme, params }) {
 
   // Reset per-SME state and load scenarios
   useEffect(() => {
+    userPickedWorkflowTabRef.current = false;
+    setWorkflowTab('create');
     setSelectedScenarioId(null);
     setConfirmDeleteId(null);
     setDeleteError(null);
@@ -402,6 +411,8 @@ export function ScenarioSimulatorView({ sme, params }) {
       if (created?.id) {
         setSelectedScenarioId(created.id);
       }
+      userPickedWorkflowTabRef.current = true;
+      setWorkflowTab('simulate');
     } catch (err) {
       setCreateError(err);
     } finally {
@@ -538,11 +549,46 @@ export function ScenarioSimulatorView({ sme, params }) {
     : 0;
   const warningDiff = scenWarningsCount - baseWarningsCount;
 
+  const handleSelectWorkflowTab = (nextTab) => {
+    userPickedWorkflowTabRef.current = true;
+    setWorkflowTab(nextTab);
+  };
+
   return (
-    <div className="scenario-split">
-      {/* Left Column: Create Scenario Form + Saved Scenarios List */}
-      <div className="section-stack">
-        <section className="card" aria-label="Create Scenario">
+    <div className="section-stack">
+      <div className="segmented-tabs no-print" role="tablist" aria-label="Scenario Workflows">
+        <button
+          type="button"
+          role="tab"
+          id="scen-tab-simulate"
+          aria-selected={workflowTab === 'simulate'}
+          aria-controls="scen-panel-simulate"
+          className={`segmented-tab ${workflowTab === 'simulate' ? 'active' : ''}`}
+          onClick={() => handleSelectWorkflowTab('simulate')}
+        >
+          Saved &amp; Simulate
+          <span className="segmented-tab-count tabular-nums">{scenarios.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="scen-tab-create"
+          aria-selected={workflowTab === 'create'}
+          aria-controls="scen-panel-create"
+          className={`segmented-tab ${workflowTab === 'create' ? 'active' : ''}`}
+          onClick={() => handleSelectWorkflowTab('create')}
+        >
+          Create New Scenario
+        </button>
+      </div>
+
+      {workflowTab === 'create' && (
+        <div
+          id="scen-panel-create"
+          role="tabpanel"
+          aria-labelledby="scen-tab-create"
+        >
+          <section className="card" aria-label="Create Scenario" style={{ maxWidth: 760 }}>
           <div className="card-header">
             <div>
               <h2 className="card-title">
@@ -892,9 +938,20 @@ export function ScenarioSimulatorView({ sme, params }) {
               {creating ? 'Creating Scenario…' : 'Save Scenario'}
             </button>
           </form>
-        </section>
+          </section>
+        </div>
+      )}
 
-        <section className="card" aria-label="Saved Scenarios">
+      {workflowTab === 'simulate' && (
+        <div
+          id="scen-panel-simulate"
+          role="tabpanel"
+          aria-labelledby="scen-tab-simulate"
+          className="scenario-split"
+        >
+          {/* Left Column: Saved Scenarios List */}
+          <div className="section-stack">
+            <section className="card" aria-label="Saved Scenarios">
           <div className="card-header">
             <div>
               <h2 className="card-title">
@@ -938,7 +995,17 @@ export function ScenarioSimulatorView({ sme, params }) {
             <EmptyState
               icon={GitBranch}
               title="No saved scenarios yet"
-              description="Create a BASELINE, LATE_PAYMENT, or NEW_CONTRACT scenario above to begin comparing outcomes."
+              description="Create a BASELINE, LATE_PAYMENT, or NEW_CONTRACT scenario to begin comparing outcomes."
+              action={
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => handleSelectWorkflowTab('create')}
+                >
+                  <Plus size={14} />
+                  Create New Scenario
+                </button>
+              }
             />
           ) : (
             <div className="section-stack" style={{ gap: 10 }}>
@@ -1359,7 +1426,9 @@ export function ScenarioSimulatorView({ sme, params }) {
             </section>
           </>
         )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

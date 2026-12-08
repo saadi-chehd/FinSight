@@ -2,13 +2,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiClientError,
   FORECAST_MODELS,
+  clearAuthToken,
   createScenario,
+  demoLogin,
   formatEnsembleWeightsSummary,
+  getAuthToken,
   getCashFlow,
+  getCurrentUser,
   getEnsembleWeightRows,
   getForecast,
   getFriendlyErrorMessage,
   getInvoiceSummary,
+  loginUser,
+  logoutUser,
+  registerUser,
+  setAuthToken,
+  setOnUnauthorized,
   simulateScenario,
 } from '../api/finsightApi';
 
@@ -23,6 +32,8 @@ function mockJsonResponse(body, { status = 200, statusText = 'OK' } = {}) {
 
 describe('finsightApi endpoints and error handling', () => {
   afterEach(() => {
+    clearAuthToken();
+    setOnUnauthorized(null);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -221,5 +232,147 @@ describe('finsightApi endpoints and error handling', () => {
       '+7d: drift_calendar 40.0%, invoice_aware_ml 60.0% | +30d: drift_calendar 25.0%, invoice_aware_ml 75.0%',
     );
     expect(formatEnsembleWeightsSummary(null)).toBeNull();
+  });
+
+  it('stores and clears auth token safely, attaches Bearer header only when set, and clears on non-auth 401', async () => {
+    expect(getAuthToken()).toBeNull();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(mockJsonResponse({ smeId: 1, days: [], warnings: [] }))
+      .mockResolvedValueOnce(mockJsonResponse({ smeId: 1, buckets: [], invoices: [] }))
+      .mockResolvedValueOnce(
+        mockJsonResponse(
+          { status: 401, error: 'UNAUTHORIZED', message: 'Token expired', path: '/api/smes/1/cash-flow' },
+          { status: 401 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse(
+          { status: 401, error: 'UNAUTHORIZED', message: 'Invalid credentials', path: '/api/auth/login' },
+          { status: 401 },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Without token: Authorization header must NOT be sent
+    await getCashFlow(1, {
+      openingDate: '2024-01-01',
+      openingAmount: '5000.00',
+      currency: 'USD',
+      endDate: '2024-01-31',
+    });
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined();
+
+    // With token: Authorization Bearer header is attached
+    setAuthToken('jwt-abc-123');
+    expect(getAuthToken()).toBe('jwt-abc-123');
+    await getInvoiceSummary(1, { asOfDate: '2024-01-31' });
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer jwt-abc-123');
+
+    // Non-/api/auth/ 401 clears token and invokes registered onUnauthorized handler
+    const onUnauthorized = vi.fn();
+    setOnUnauthorized(onUnauthorized);
+    await expect(
+      getCashFlow(1, {
+        openingDate: '2024-01-01',
+        openingAmount: '5000.00',
+        currency: 'USD',
+        endDate: '2024-01-31',
+      }),
+    ).rejects.toBeInstanceOf(ApiClientError);
+
+    expect(getAuthToken()).toBeNull();
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+
+    // /api/auth/ 401 must NOT invoke onUnauthorized handler
+    setAuthToken('existing-token');
+    await expect(loginUser({ email: 'a@b.com', password: 'wrongpassword' })).rejects.toBeInstanceOf(
+      ApiClientError,
+    );
+    expect(getAuthToken()).toBe('existing-token');
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls auth endpoints (register, login, demo, me, logout) and formats 401/403/409 errors', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockJsonResponse(
+          { token: 't1', expiresAt: '2026-01-01T00:00:00Z', user: { id: 1, role: 'SME_OWNER' } },
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse({ token: 't2', expiresAt: '2026-01-01T00:00:00Z', user: { id: 1 } }),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse({ token: 't3', expiresAt: '2026-01-01T00:00:00Z', user: { id: 2, role: 'BANK_ANALYST' } }),
+      )
+      .mockResolvedValueOnce(mockJsonResponse({ user: { id: 2, role: 'BANK_ANALYST' } }))
+      .mockResolvedValueOnce(mockJsonResponse(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await registerUser({
+      email: 'owner@sme.test',
+      fullName: 'Owner Name',
+      password: 'password123',
+      role: 'SME_OWNER',
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/register');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      email: 'owner@sme.test',
+      fullName: 'Owner Name',
+      password: 'password123',
+      role: 'SME_OWNER',
+    });
+
+    await loginUser({ email: 'owner@sme.test', password: 'password123' });
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/auth/login');
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST');
+
+    await demoLogin('BANK_ANALYST');
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/auth/demo');
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ role: 'BANK_ANALYST' });
+
+    setAuthToken('t3');
+    await getCurrentUser();
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/auth/me');
+    expect(fetchMock.mock.calls[3][1].headers.Authorization).toBe('Bearer t3');
+
+    const logoutRes = await logoutUser();
+    expect(logoutRes).toBeNull();
+    expect(fetchMock.mock.calls[4][0]).toBe('/api/auth/logout');
+    expect(fetchMock.mock.calls[4][1].method).toBe('POST');
+
+    expect(
+      getFriendlyErrorMessage(new ApiClientError({ status: 401, error: 'UNAUTHORIZED', message: 'Bad credentials' })),
+    ).toMatch(/401.*Bad credentials/);
+    expect(
+      getFriendlyErrorMessage(new ApiClientError({ status: 403, error: 'FORBIDDEN', message: 'Restricted' })),
+    ).toMatch(/403.*Restricted/);
+    expect(
+      getFriendlyErrorMessage(new ApiClientError({ status: 409, error: 'CONFLICT', message: 'Email in use' })),
+    ).toMatch(/409.*Email in use/);
+  });
+
+  it('falls back to memory token storage when localStorage throws', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('SecurityError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    });
+
+    setAuthToken('mem-token-1');
+    expect(getAuthToken()).toBe('mem-token-1');
+    clearAuthToken();
+    expect(getAuthToken()).toBeNull();
   });
 });

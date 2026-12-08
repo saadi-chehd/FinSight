@@ -91,6 +91,65 @@ export const CASH_FLOW_DISCLAIMER =
 export const BANKPILOT_GOVERNANCE_STATEMENT =
   'Human-Governed Review Boundary: BankPilot surfaces audited cash-flow indicators, invoice aging, and conditional forecasts for human analyst review only. It never computes an automated credit score, default probability, risk grade, or lending approval.';
 
+const AUTH_TOKEN_KEY = 'finsight_auth_token';
+let memoryAuthToken = null;
+let onUnauthorizedHandler = null;
+
+/**
+ * Reads the persisted auth token with a memory fallback when localStorage is unavailable.
+ */
+export function getAuthToken() {
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      return globalThis.localStorage.getItem(AUTH_TOKEN_KEY) || null;
+    }
+  } catch {
+    // Fall back to in-memory token when storage access throws (e.g. private browsing).
+  }
+  return memoryAuthToken;
+}
+
+/**
+ * Persists the auth token in localStorage and mirrors it to memory fallback.
+ */
+export function setAuthToken(token) {
+  const normalized = token ? String(token) : null;
+  memoryAuthToken = normalized;
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      if (normalized) {
+        globalThis.localStorage.setItem(AUTH_TOKEN_KEY, normalized);
+      } else {
+        globalThis.localStorage.removeItem(AUTH_TOKEN_KEY);
+      }
+    }
+  } catch {
+    // Memory fallback already holds the token.
+  }
+  return normalized;
+}
+
+/**
+ * Clears the stored auth token from localStorage and memory fallback.
+ */
+export function clearAuthToken() {
+  memoryAuthToken = null;
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      globalThis.localStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // Memory fallback already cleared.
+  }
+}
+
+/**
+ * Registers a callback invoked when a non-auth API request returns HTTP 401.
+ */
+export function setOnUnauthorized(handler) {
+  onUnauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
 export class ApiClientError extends Error {
   constructor({ status, error, message, path, cause }) {
     super(message || `Request failed (${status})`);
@@ -114,6 +173,15 @@ export function getFriendlyErrorMessage(err) {
     if (err.status === 422) {
       return `Forecast validation rejected (422): ${err.message}`;
     }
+    if (err.status === 401) {
+      return `Authentication failed (401): ${err.message}`;
+    }
+    if (err.status === 403) {
+      return `Access denied (403): ${err.message}`;
+    }
+    if (err.status === 409) {
+      return `Conflict (409): ${err.message}`;
+    }
     if (err.status === 404) {
       return `Resource not found (404): ${err.message}`;
     }
@@ -127,6 +195,10 @@ export function getFriendlyErrorMessage(err) {
 
 async function requestJson(path, { method = 'GET', body, signal } = {}) {
   const headers = { Accept: 'application/json' };
+  const token = getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const init = { method, headers, signal };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -164,8 +236,15 @@ async function requestJson(path, { method = 'GET', body, signal } = {}) {
   }
 
   if (!response.ok) {
+    const resolvedStatus = payload?.status ?? response.status;
+    if ((response.status === 401 || resolvedStatus === 401) && !String(path).startsWith('/api/auth/')) {
+      clearAuthToken();
+      if (typeof onUnauthorizedHandler === 'function') {
+        onUnauthorizedHandler();
+      }
+    }
     throw new ApiClientError({
-      status: payload?.status ?? response.status,
+      status: resolvedStatus,
       error: payload?.error ?? `HTTP_${response.status}`,
       message: payload?.message ?? response.statusText ?? 'Request failed',
       path: payload?.path ?? path,
@@ -173,6 +252,41 @@ async function requestJson(path, { method = 'GET', body, signal } = {}) {
   }
 
   return payload;
+}
+
+export function registerUser({ email, fullName, password, role }, signal) {
+  return requestJson('/api/auth/register', {
+    method: 'POST',
+    body: { email, fullName, password, role },
+    signal,
+  });
+}
+
+export function loginUser({ email, password }, signal) {
+  return requestJson('/api/auth/login', {
+    method: 'POST',
+    body: { email, password },
+    signal,
+  });
+}
+
+export function demoLogin(role = 'SME_OWNER', signal) {
+  return requestJson('/api/auth/demo', {
+    method: 'POST',
+    body: { role },
+    signal,
+  });
+}
+
+export function getCurrentUser(signal) {
+  return requestJson('/api/auth/me', { signal });
+}
+
+export function logoutUser(signal) {
+  return requestJson('/api/auth/logout', {
+    method: 'POST',
+    signal,
+  });
 }
 
 export function getBackendHealth(signal) {

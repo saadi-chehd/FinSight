@@ -23,19 +23,22 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def request_json(opener, url, method="GET", payload=None, expected_status=200):
+def request_json(opener, url, method="GET", payload=None, expected_status=200, headers=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    headers = {} if payload is None else {"Content-Type": "application/json", "Accept": "application/json"}
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    req_headers = dict(headers or {})
+    if payload is not None:
+        req_headers.setdefault("Content-Type", "application/json")
+        req_headers.setdefault("Accept", "application/json")
+    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
     try:
         with opener.open(req, timeout=10) as response:
             body = response.read().decode("utf-8")
             assert response.status == expected_status, f"Expected {expected_status}, got {response.status}: {body}"
-            return json.loads(body)
+            return json.loads(body) if body else None
     except urllib.error.HTTPError as err:
         body = err.read().decode("utf-8")
         assert err.code == expected_status, f"Expected {expected_status}, got {err.code} for {url}: {body}"
-        return json.loads(body)
+        return json.loads(body) if body else None
 
 
 def build_synthetic_history(days=120, start=date(2024, 1, 1)):
@@ -106,7 +109,37 @@ def main():
                         raise RuntimeError(f"{label} timed out; inspect {log_dir}")
                     time.sleep(0.3)
 
-        smes = request_json(opener, f"http://127.0.0.1:{backend_port}/api/smes", expected_status=200)
+        unauth_err = request_json(opener, f"http://127.0.0.1:{backend_port}/api/smes", expected_status=401)
+        assert unauth_err.get("status") == 401, unauth_err
+        print("PASS: GET /api/smes without token -> 401", flush=True)
+
+        demo_auth = request_json(
+            opener,
+            f"http://127.0.0.1:{backend_port}/api/auth/demo",
+            method="POST",
+            payload={"role": "SME_OWNER"},
+            expected_status=200,
+        )
+        token = demo_auth.get("token")
+        assert token and demo_auth.get("user", {}).get("role") == "SME_OWNER", demo_auth
+        auth_headers = {"Authorization": f"Bearer {token}"}
+        print("PASS: POST /api/auth/demo (SME_OWNER) -> 200", flush=True)
+
+        me = request_json(
+            opener,
+            f"http://127.0.0.1:{backend_port}/api/auth/me",
+            expected_status=200,
+            headers=auth_headers,
+        )
+        assert me.get("user", {}).get("email") == "sme@finsight.local", me
+        print("PASS: GET /api/auth/me -> 200", flush=True)
+
+        smes = request_json(
+            opener,
+            f"http://127.0.0.1:{backend_port}/api/smes",
+            expected_status=200,
+            headers=auth_headers,
+        )
         assert isinstance(smes, list), f"Expected JSON list from /api/smes, got {type(smes)}"
         print(f"PASS: GET /api/smes ({len(smes)} SME(s))", flush=True)
 
@@ -120,6 +153,7 @@ def main():
             opener,
             f"http://127.0.0.1:{backend_port}/api/smes/999999/forecast?{missing_query}",
             expected_status=404,
+            headers=auth_headers,
         )
         assert missing_err.get("status") == 404, missing_err
         print("PASS: GET /api/smes/999999/forecast -> 404", flush=True)
@@ -136,6 +170,7 @@ def main():
                 opener,
                 f"http://127.0.0.1:{backend_port}/api/smes/{sme['id']}/forecast?{live_query}",
                 expected_status=200,
+                headers=auth_headers,
             )
             assert len(live_forecast.get("forecasts", [])) == 2, live_forecast
             assert live_forecast.get("disclaimer"), live_forecast
@@ -152,6 +187,7 @@ def main():
                 opener,
                 f"http://127.0.0.1:{backend_port}/api/smes/{sme['id']}/forecast?{live_ml_query}",
                 expected_status=200,
+                headers=auth_headers,
             )
             assert len(live_ml_forecast.get("forecasts", [])) == 2, live_ml_forecast
             assert live_ml_forecast.get("model", {}).get("name") == "ensemble_ml", live_ml_forecast
@@ -180,6 +216,24 @@ def main():
             assert len(py_ml_forecast.get("forecasts", [])) == 2, py_ml_forecast
             assert py_ml_forecast.get("model", {}).get("version") == "CM2", py_ml_forecast
             print("PASS: Direct Python POST /forecast CM2 gbdt_direct", flush=True)
+
+        request_json(
+            opener,
+            f"http://127.0.0.1:{backend_port}/api/auth/logout",
+            method="POST",
+            expected_status=204,
+            headers=auth_headers,
+        )
+        print("PASS: POST /api/auth/logout -> 204", flush=True)
+
+        revoked_err = request_json(
+            opener,
+            f"http://127.0.0.1:{backend_port}/api/auth/me",
+            expected_status=401,
+            headers=auth_headers,
+        )
+        assert revoked_err.get("status") == 401, revoked_err
+        print("PASS: GET /api/auth/me with revoked token -> 401", flush=True)
 
         print("HTTP smoke checks and forecast bridge checks passed.")
     finally:

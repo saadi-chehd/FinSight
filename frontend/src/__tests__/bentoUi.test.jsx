@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../App';
+import { clearAuthToken, setAuthToken } from '../api/finsightApi';
 
 const SAMPLE_SMES = [
   {
@@ -54,6 +55,21 @@ const SAMPLE_TRANSACTIONS = [
 function createBentoFetchMock({ transactions = SAMPLE_TRANSACTIONS } = {}) {
   return vi.fn(async (url) => {
     const path = String(url);
+    if (path === '/api/auth/me') {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            user: {
+              id: 1,
+              email: 'owner@finsight.test',
+              fullName: 'Test SME Owner',
+              role: 'SME_OWNER',
+            },
+          }),
+      };
+    }
     if (path === '/api/health') {
       return {
         ok: true,
@@ -188,6 +204,7 @@ function createBentoFetchMock({ transactions = SAMPLE_TRANSACTIONS } = {}) {
 }
 
 async function renderAppAndApplyFs1Preset() {
+  setAuthToken('test-token');
   render(<App />);
   const smeSelect = await screen.findByLabelText(/Selected SME/i);
   await waitFor(() => {
@@ -203,6 +220,7 @@ async function renderAppAndApplyFs1Preset() {
 describe('Dark Glass Bento UI', () => {
   afterEach(() => {
     cleanup();
+    clearAuthToken();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });

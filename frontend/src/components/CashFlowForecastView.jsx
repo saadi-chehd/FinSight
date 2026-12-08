@@ -552,6 +552,7 @@ export function CashFlowForecastView({
   const [forecastError, setForecastError] = useState(null);
   const [forecastNonce, setForecastNonce] = useState(0);
 
+  const [subTab, setSubTab] = useState('summary');
   const [dateSearch, setDateSearch] = useState('');
   const [warningsOnly, setWarningsOnly] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -839,6 +840,45 @@ export function CashFlowForecastView({
 
   return (
     <div className="section-stack">
+      <div className="segmented-tabs no-print" role="tablist" aria-label="Cash Flow Sections">
+        <button
+          type="button"
+          role="tab"
+          id="cf-tab-summary"
+          aria-selected={subTab === 'summary'}
+          aria-controls="cf-panel-summary"
+          className={`segmented-tab ${subTab === 'summary' ? 'active' : ''}`}
+          onClick={() => setSubTab('summary')}
+        >
+          Summary &amp; Forecast
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="cf-tab-charts"
+          aria-selected={subTab === 'charts'}
+          aria-controls="cf-panel-charts"
+          className={`segmented-tab ${subTab === 'charts' ? 'active' : ''}`}
+          onClick={() => setSubTab('charts')}
+        >
+          Detailed Chart &amp; Models
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="cf-tab-ledger"
+          aria-selected={subTab === 'ledger'}
+          aria-controls="cf-panel-ledger"
+          className={`segmented-tab ${subTab === 'ledger' ? 'active' : ''}`}
+          onClick={() => setSubTab('ledger')}
+        >
+          Daily Ledger Table
+          {cashFlowReport?.days?.length > 0 && (
+            <span className="segmented-tab-count tabular-nums">{cashFlowReport.days.length}</span>
+          )}
+        </button>
+      </div>
+
       {cashFlowLoading && !cashFlowReport && <LoadingSkeleton rows={6} />}
 
       {cashFlowError && (
@@ -849,763 +889,806 @@ export function CashFlowForecastView({
         />
       )}
 
-      {cashFlowReport && kpis && heroParts && (
-        <>
-          {/* TOP BENTO ROW: Hero Closing Balance & Trajectory + Quick Actions + Active SME Gradient Card */}
-          <section className="bento-row-top" aria-label="Closing Balance and Quick Actions">
-            <div className="card hero-balance-card">
-              <div>
-                <div className="hero-balance-header">
+      {subTab === 'summary' && (
+        <div
+          id="cf-panel-summary"
+          role="tabpanel"
+          aria-labelledby="cf-tab-summary"
+          className="section-stack"
+        >
+          {cashFlowReport && kpis && heroParts && (
+            <>
+              {/* TOP BENTO ROW: Hero Closing Balance & Trajectory + Quick Actions + Active SME Gradient Card */}
+              <section className="bento-row-top" aria-label="Closing Balance and Quick Actions">
+                <div className="card hero-balance-card">
                   <div>
-                    <p className="hero-balance-label">Closing Balance</p>
-                    <p className="hero-balance-sub">
-                      Cutoff <span className="mono">{kpis.endDate}</span> · {kpis.dayCount} day(s)
-                    </p>
-                  </div>
-
-                  <span
-                    className={`delta-pill tabular-nums ${
-                      kpis.netDeltaCmp > 0
-                        ? 'positive'
-                        : kpis.netDeltaCmp < 0
-                          ? 'negative'
-                          : 'neutral'
-                    }`}
-                  >
-                    {kpis.netDeltaCmp > 0 ? (
-                      <TrendingUp size={13} aria-hidden="true" />
-                    ) : kpis.netDeltaCmp < 0 ? (
-                      <TrendingDown size={13} aria-hidden="true" />
-                    ) : (
-                      <Minus size={13} aria-hidden="true" />
-                    )}
-                    {formatMoneyDisplay(kpis.netDelta, reportCurrency, { showSign: true })} vs opening
-                  </span>
-                </div>
-
-                <div
-                  className="hero-amount-wrap tabular-nums"
-                  aria-label={`Closing Balance ${formatMoneyDisplay(kpis.endingClosing, reportCurrency)}`}
-                >
-                  <span className="hero-amount">{heroParts.main}</span>
-                  {heroParts.cents && <span className="hero-cents">{heroParts.cents}</span>}
-                </div>
-              </div>
-
-              <HeroTrajectorySparkline
-                days={cashFlowReport.days}
-                forecast={forecast}
-                warningThreshold={kpis.warningThreshold}
-              />
-            </div>
-
-            <div className="bento-right-stack">
-              <div className="quick-actions-grid no-print" role="region" aria-label="Quick Actions">
-                <button
-                  type="button"
-                  className="quick-action-tile"
-                  onClick={() => onApplyFs1Preset?.()}
-                  disabled={!onApplyFs1Preset}
-                  title={
-                    fs1Preset
-                      ? `Apply ${fs1Preset.key} (${fs1Preset.openingAmount})`
-                      : 'FS1 Synthetic Preset unavailable for this SME'
-                  }
-                >
-                  <span className="quick-action-orb orb-violet" aria-hidden="true">
-                    <FlaskConical size={17} />
-                  </span>
-                  <span className="quick-action-label">FS1 Preset</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="quick-action-tile"
-                  onClick={() => {
-                    setForecastNonce((n) => n + 1);
-                    setCashFlowNonce((n) => n + 1);
-                  }}
-                >
-                  <span className="quick-action-orb orb-mint" aria-hidden="true">
-                    <RefreshCw size={17} />
-                  </span>
-                  <span className="quick-action-label">Refresh Forecast</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="quick-action-tile"
-                  onClick={() => onNavigateTab?.('scenarios')}
-                >
-                  <span className="quick-action-orb orb-amber" aria-hidden="true">
-                    <GitBranch size={17} />
-                  </span>
-                  <span className="quick-action-label">Open Scenarios</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="quick-action-tile"
-                  onClick={handleExportCsv}
-                  disabled={filteredDays.length === 0}
-                >
-                  <span className="quick-action-orb orb-pink" aria-hidden="true">
-                    <Download size={17} />
-                  </span>
-                  <span className="quick-action-label">Export CSV</span>
-                </button>
-              </div>
-
-              <div className="sme-gradient-card" aria-label="Active SME Context">
-                <div className="sme-gradient-top">
-                  <div style={{ minWidth: 0 }}>
-                    <div className="sme-gradient-caption mono" style={{ marginBottom: 4 }}>
-                      #{sme.id}
-                    </div>
-                    <h3 className="sme-gradient-name">{sme.name}</h3>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    <span className="sme-gradient-pill">{sme.currency || reportCurrency}</span>
-                    {syntheticFlag && <span className="sme-gradient-pill">SYNTHETIC</span>}
-                  </div>
-                </div>
-
-                <div className="sme-gradient-meta">
-                  <div>
-                    <div className="sme-gradient-caption">Explicit Opening Balance</div>
-                    <div className="sme-gradient-opening tabular-nums">
-                      {formatMoneyDisplay(kpis.openingAmount, reportCurrency)}
-                    </div>
-                  </div>
-
-                  <div className="sme-gradient-caption mono" style={{ textAlign: 'right' }}>
-                    {kpis.openingDate} → {kpis.endDate}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* SECOND BENTO ROW: Outflow Category Mix Donut + Recent Recorded Transactions */}
-          <section className="bento-row-mid" aria-label="Outflow Mix and Recent Transactions">
-            <div className="card donut-card">
-              <div className="card-header" style={{ marginBottom: 0 }}>
-                <div>
-                  <h3 className="card-title">
-                    <PieChart size={16} color="#8B5CF6" aria-hidden="true" />
-                    Outflow Category Mix
-                  </h3>
-                  <p className="card-subtitle">
-                    {outflowMix.outflowCount > 0
-                      ? `${outflowMix.outflowCount} recorded outflow(s) grouped by type`
-                      : 'Disbursement breakdown by transaction type'}
-                  </p>
-                </div>
-              </div>
-
-              {txLoading && txData === null ? (
-                <div className="skeleton" style={{ height: 156 }} aria-busy="true" />
-              ) : outflowMix.slices.length === 0 ? (
-                <div className="empty-state" style={{ padding: '26px 16px' }}>
-                  <PieChart size={24} strokeWidth={1.6} aria-hidden="true" />
-                  <p style={{ marginTop: 8 }}>No outflows recorded in this window</p>
-                </div>
-              ) : (
-                <div className="donut-layout">
-                  <OutflowDonutChart
-                    slices={outflowMix.slices}
-                    totalFormatted={formatMoneyDisplay(outflowMix.totalRaw, reportCurrency)}
-                  />
-                  <div className="donut-legend" aria-label="Outflow category breakdown">
-                    {outflowMix.slices.map((slice) => (
-                      <div key={slice.type} className="donut-legend-row">
-                        <div className="donut-legend-left">
-                          <span
-                            className="donut-dot"
-                            style={{ background: slice.color }}
-                            aria-hidden="true"
-                          />
-                          <span className="donut-label" title={slice.type}>
-                            {slice.type}
-                          </span>
-                        </div>
-                        <span className="donut-pct tabular-nums">{slice.pctText}</span>
+                    <div className="hero-balance-header">
+                      <div>
+                        <p className="hero-balance-label">Closing Balance</p>
+                        <p className="hero-balance-sub">
+                          Cutoff <span className="mono">{kpis.endDate}</span> · {kpis.dayCount} day(s)
+                        </p>
                       </div>
-                    ))}
+
+                      <span
+                        className={`delta-pill tabular-nums ${
+                          kpis.netDeltaCmp > 0
+                            ? 'positive'
+                            : kpis.netDeltaCmp < 0
+                              ? 'negative'
+                              : 'neutral'
+                        }`}
+                      >
+                        {kpis.netDeltaCmp > 0 ? (
+                          <TrendingUp size={13} aria-hidden="true" />
+                        ) : kpis.netDeltaCmp < 0 ? (
+                          <TrendingDown size={13} aria-hidden="true" />
+                        ) : (
+                          <Minus size={13} aria-hidden="true" />
+                        )}
+                        {formatMoneyDisplay(kpis.netDelta, reportCurrency, { showSign: true })} vs opening
+                      </span>
+                    </div>
+
+                    <div
+                      className="hero-amount-wrap tabular-nums"
+                      aria-label={`Closing Balance ${formatMoneyDisplay(kpis.endingClosing, reportCurrency)}`}
+                    >
+                      <span className="hero-amount">{heroParts.main}</span>
+                      {heroParts.cents && <span className="hero-cents">{heroParts.cents}</span>}
+                    </div>
+                  </div>
+
+                  <HeroTrajectorySparkline
+                    days={cashFlowReport.days}
+                    forecast={forecast}
+                    warningThreshold={kpis.warningThreshold}
+                  />
+                </div>
+
+                <div className="bento-right-stack">
+                  <div className="quick-actions-grid no-print" role="region" aria-label="Quick Actions">
+                    <button
+                      type="button"
+                      className="quick-action-tile"
+                      onClick={() => onApplyFs1Preset?.()}
+                      disabled={!onApplyFs1Preset}
+                      title={
+                        fs1Preset
+                          ? `Apply ${fs1Preset.key} (${fs1Preset.openingAmount})`
+                          : 'FS1 Synthetic Preset unavailable for this SME'
+                      }
+                    >
+                      <span className="quick-action-orb orb-violet" aria-hidden="true">
+                        <FlaskConical size={17} />
+                      </span>
+                      <span className="quick-action-label">FS1 Preset</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="quick-action-tile"
+                      onClick={() => {
+                        setForecastNonce((n) => n + 1);
+                        setCashFlowNonce((n) => n + 1);
+                      }}
+                    >
+                      <span className="quick-action-orb orb-mint" aria-hidden="true">
+                        <RefreshCw size={17} />
+                      </span>
+                      <span className="quick-action-label">Refresh Forecast</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="quick-action-tile"
+                      onClick={() => onNavigateTab?.('scenarios')}
+                    >
+                      <span className="quick-action-orb orb-amber" aria-hidden="true">
+                        <GitBranch size={17} />
+                      </span>
+                      <span className="quick-action-label">Open Scenarios</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="quick-action-tile"
+                      onClick={handleExportCsv}
+                      disabled={filteredDays.length === 0}
+                    >
+                      <span className="quick-action-orb orb-pink" aria-hidden="true">
+                        <Download size={17} />
+                      </span>
+                      <span className="quick-action-label">Export CSV</span>
+                    </button>
+                  </div>
+
+                  <div className="sme-gradient-card" aria-label="Active SME Context">
+                    <div className="sme-gradient-top">
+                      <div style={{ minWidth: 0 }}>
+                        <div className="sme-gradient-caption mono" style={{ marginBottom: 4 }}>
+                          #{sme.id}
+                        </div>
+                        <h3 className="sme-gradient-name">{sme.name}</h3>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <span className="sme-gradient-pill">{sme.currency || reportCurrency}</span>
+                        {syntheticFlag && <span className="sme-gradient-pill">SYNTHETIC</span>}
+                      </div>
+                    </div>
+
+                    <div className="sme-gradient-meta">
+                      <div>
+                        <div className="sme-gradient-caption">Explicit Opening Balance</div>
+                        <div className="sme-gradient-opening tabular-nums">
+                          {formatMoneyDisplay(kpis.openingAmount, reportCurrency)}
+                        </div>
+                      </div>
+
+                      <div className="sme-gradient-caption mono" style={{ textAlign: 'right' }}>
+                        {kpis.openingDate} → {kpis.endDate}
+                      </div>
+                    </div>
                   </div>
                 </div>
-              )}
-            </div>
+              </section>
 
-            <div className="card recent-tx-card">
-              <div className="card-header" style={{ marginBottom: 0 }}>
-                <div>
-                  <h3 className="card-title">
-                    <Receipt size={16} color="#2DD4BF" aria-hidden="true" />
-                    Recent Transactions
-                  </h3>
-                  <p className="card-subtitle">
-                    Latest recorded ledger movements in active window
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="link-mint-btn no-print"
-                  onClick={() => onNavigateTab?.('invoices')}
-                >
-                  See all
-                </button>
-              </div>
+              {/* SECOND BENTO ROW: Outflow Category Mix Donut + Recent Recorded Transactions */}
+              <section className="bento-row-mid" aria-label="Outflow Mix and Recent Transactions">
+                <div className="card donut-card">
+                  <div className="card-header" style={{ marginBottom: 0 }}>
+                    <div>
+                      <h3 className="card-title">
+                        <PieChart size={16} color="#8B5CF6" aria-hidden="true" />
+                        Outflow Category Mix
+                      </h3>
+                      <p className="card-subtitle">
+                        {outflowMix.outflowCount > 0
+                          ? `${outflowMix.outflowCount} recorded outflow(s) grouped by type`
+                          : 'Disbursement breakdown by transaction type'}
+                      </p>
+                    </div>
+                  </div>
 
-              {txLoading && txData === null ? (
-                <div className="section-stack" style={{ gap: 8 }} aria-busy="true">
-                  <div className="skeleton" style={{ height: 48 }} />
-                  <div className="skeleton" style={{ height: 48 }} />
-                  <div className="skeleton" style={{ height: 48 }} />
+                  {txLoading && txData === null ? (
+                    <div className="skeleton" style={{ height: 156 }} aria-busy="true" />
+                  ) : outflowMix.slices.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '26px 16px' }}>
+                      <PieChart size={24} strokeWidth={1.6} aria-hidden="true" />
+                      <p style={{ marginTop: 8 }}>No outflows recorded in this window</p>
+                    </div>
+                  ) : (
+                    <div className="donut-layout">
+                      <OutflowDonutChart
+                        slices={outflowMix.slices}
+                        totalFormatted={formatMoneyDisplay(outflowMix.totalRaw, reportCurrency)}
+                      />
+                      <div className="donut-legend" aria-label="Outflow category breakdown">
+                        {outflowMix.slices.map((slice) => (
+                          <div key={slice.type} className="donut-legend-row">
+                            <div className="donut-legend-left">
+                              <span
+                                className="donut-dot"
+                                style={{ background: slice.color }}
+                                aria-hidden="true"
+                              />
+                              <span className="donut-label" title={slice.type}>
+                                {slice.type}
+                              </span>
+                            </div>
+                            <span className="donut-pct tabular-nums">{slice.pctText}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ) : recentTransactions.length === 0 ? (
-                <div className="empty-state" style={{ padding: '26px 16px' }}>
-                  <Receipt size={24} strokeWidth={1.6} aria-hidden="true" />
-                  <p style={{ marginTop: 8 }}>No recorded transactions in this window</p>
-                </div>
-              ) : (
-                <div className="recent-tx-list">
-                  {recentTransactions.map((tx, idx) => {
-                    const isInflow = tx.direction === 'INFLOW';
-                    const txCurrency = tx.currency || reportCurrency;
-                    const rowKey = tx.id ?? `${tx.bookedDate}-${tx.transactionType}-${idx}`;
-                    return (
-                      <div key={rowKey} className="recent-tx-row">
-                        <div className="recent-tx-left">
-                          <span
-                            className={`tx-icon-box ${isInflow ? 'inflow' : 'outflow'}`}
-                            aria-hidden="true"
-                          >
-                            {isInflow ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
-                          </span>
-                          <div className="tx-meta">
-                            <span className="tx-title">
-                              {tx.description || tx.transactionType || 'Recorded Transaction'}
-                            </span>
-                            <span className="tx-sub">
-                              <span className="mono">{tx.bookedDate}</span> · {tx.transactionType || tx.direction}
+
+                <div className="card recent-tx-card">
+                  <div className="card-header" style={{ marginBottom: 0 }}>
+                    <div>
+                      <h3 className="card-title">
+                        <Receipt size={16} color="#2DD4BF" aria-hidden="true" />
+                        Recent Transactions
+                      </h3>
+                      <p className="card-subtitle">
+                        Latest recorded ledger movements in active window
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="link-mint-btn no-print"
+                      onClick={() => onNavigateTab?.('invoices')}
+                    >
+                      See all
+                    </button>
+                  </div>
+
+                  {txLoading && txData === null ? (
+                    <div className="section-stack" style={{ gap: 8 }} aria-busy="true">
+                      <div className="skeleton" style={{ height: 48 }} />
+                      <div className="skeleton" style={{ height: 48 }} />
+                      <div className="skeleton" style={{ height: 48 }} />
+                    </div>
+                  ) : recentTransactions.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '26px 16px' }}>
+                      <Receipt size={24} strokeWidth={1.6} aria-hidden="true" />
+                      <p style={{ marginTop: 8 }}>No recorded transactions in this window</p>
+                    </div>
+                  ) : (
+                    <div className="recent-tx-list">
+                      {recentTransactions.map((tx, idx) => {
+                        const isInflow = tx.direction === 'INFLOW';
+                        const txCurrency = tx.currency || reportCurrency;
+                        const rowKey = tx.id ?? `${tx.bookedDate}-${tx.transactionType}-${idx}`;
+                        return (
+                          <div key={rowKey} className="recent-tx-row">
+                            <div className="recent-tx-left">
+                              <span
+                                className={`tx-icon-box ${isInflow ? 'inflow' : 'outflow'}`}
+                                aria-hidden="true"
+                              >
+                                {isInflow ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+                              </span>
+                              <div className="tx-meta">
+                                <span className="tx-title">
+                                  {tx.description || tx.transactionType || 'Recorded Transaction'}
+                                </span>
+                                <span className="tx-sub">
+                                  <span className="mono">{tx.bookedDate}</span> · {tx.transactionType || tx.direction}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`tabular-nums ${
+                                isInflow ? 'tx-amount-inflow' : 'tx-amount-outflow'
+                              }`}
+                            >
+                              {formatTxSignedAmount(tx.amount, tx.direction, txCurrency)}
                             </span>
                           </div>
-                        </div>
-                        <span
-                          className={`tabular-nums ${
-                            isInflow ? 'tx-amount-inflow' : 'tx-amount-outflow'
-                          }`}
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </>
+          )}
+
+          {/* Forecast Controls & Diagnostics Card (independent error boundary) */}
+          <section className="card section-stack" aria-label="Forecast Controls and Diagnostics">
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <h3 className="card-title">
+                  <TrendingUp size={17} color="#8B5CF6" />
+                  Conditional Forecast Controls &amp; Diagnostics
+                </h3>
+                <p className="card-subtitle">
+                  Conformal prediction intervals derived strictly from historical daily closing balances
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm no-print"
+                onClick={() => setForecastNonce((n) => n + 1)}
+                disabled={forecastLoading}
+              >
+                <RefreshCw size={13} />
+                {forecastLoading ? 'Running Forecast…' : 'Re-run Forecast'}
+              </button>
+            </div>
+
+            <form className="toolbar no-print" onSubmit={handleApplyHorizons} style={{ marginBottom: 0 }} noValidate>
+              <div className="field" style={{ minWidth: 230 }}>
+                <label className="field-label" htmlFor="forecast-model-select">
+                  Forecasting Model
+                </label>
+                <select
+                  id="forecast-model-select"
+                  className="select"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                >
+                  {FORECAST_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field" style={{ minWidth: 210, flex: '1 1 210px', maxWidth: 320 }}>
+                <label className="field-label" htmlFor="forecast-horizons-input">
+                  Horizons (unique integers 1..365)
+                </label>
+                <input
+                  id="forecast-horizons-input"
+                  type="text"
+                  className={`input mono ${horizonsError ? 'input-error' : ''}`}
+                  placeholder="e.g. 7,30"
+                  value={horizonsDraft}
+                  onChange={(e) => {
+                    setHorizonsDraft(e.target.value);
+                    if (horizonsError) setHorizonsError(null);
+                  }}
+                />
+                {horizonsError && <span className="field-error">{horizonsError}</span>}
+              </div>
+
+              <button type="submit" className="btn btn-primary">
+                Apply Horizons
+              </button>
+
+              <div className="field">
+                <span className="field-label">Quick Presets</span>
+                <div className="btn-row">
+                  {QUICK_HORIZONS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`btn btn-sm ${
+                        committedHorizons === preset && !horizonsError ? 'btn-primary' : 'btn-secondary'
+                      }`}
+                      onClick={() => handleQuickHorizon(preset)}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </form>
+
+            {forecastLoading && !forecast && (
+              <div className="kpi-grid" aria-busy="true">
+                <div className="skeleton" style={{ height: 88 }} />
+                <div className="skeleton" style={{ height: 88 }} />
+              </div>
+            )}
+
+            {forecastError && (
+              <ApiErrorAlert
+                error={forecastError}
+                title="Forecasting Service Unavailable or Input Rejected"
+                onRetry={() => setForecastNonce((n) => n + 1)}
+              />
+            )}
+
+            {forecast && (
+              <div className="section-stack" style={{ gap: 14 }}>
+                <div className="btn-row">
+                  {forecast.model?.version && (
+                    <Badge tone="indigo">Version: {forecast.model.version}</Badge>
+                  )}
+                  {forecast.model?.name && <Badge tone="neutral">Model: {forecast.model.name}</Badge>}
+                  {forecast.model?.usesOpenInvoices && (
+                    <Badge tone="teal">Invoice-Aware ML</Badge>
+                  )}
+                  {forecast.model?.openInvoiceCount != null && (
+                    <Badge tone="sky">Open Invoices: {forecast.model.openInvoiceCount}</Badge>
+                  )}
+                  {forecast.model?.activeMembers?.length > 0 && (
+                    <Badge tone="indigo">
+                      Active Members: {forecast.model.activeMembers.join(', ')}
+                    </Badge>
+                  )}
+                </div>
+
+                {(forecast.model?.intervalMethod ||
+                  forecast.model?.minHistoryDays !== undefined ||
+                  forecast.historyDays !== undefined ||
+                  forecast.originDate) && (
+                  <div className="cm2-meta-strip tabular-nums">
+                    {forecast.model?.intervalMethod && (
+                      <span>
+                        Interval: <span className="mono">{forecast.model.intervalMethod}</span>
+                      </span>
+                    )}
+                    {forecast.model?.minHistoryDays !== undefined && (
+                      <span>Min History: {forecast.model.minHistoryDays}d</span>
+                    )}
+                    {forecast.historyDays !== undefined && (
+                      <span>History Days: {forecast.historyDays}d</span>
+                    )}
+                    {forecast.originDate && (
+                      <span>
+                        Origin: <span className="mono">{forecast.originDate}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {forecast.model?.description && (
+                  <p className="card-subtitle" style={{ margin: 0 }}>
+                    {forecast.model.description}
+                  </p>
+                )}
+
+                {ensembleWeightRows.length > 0 && (
+                  <div
+                    className="banner"
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      borderColor: 'rgba(255, 255, 255, 0.12)',
+                      color: 'var(--text-primary)',
+                      padding: '12px 16px',
+                    }}
+                    aria-label="Ensemble Horizon Weights"
+                  >
+                    <div className="banner-content">
+                      <p className="banner-title" style={{ marginBottom: 4 }}>
+                        Ensemble Horizon Weights (Past OOS MAE Inverse-Squared)
+                      </p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {ensembleWeightRows.map((row) => (
+                          <div
+                            key={row.horizon}
+                            className="tabular-nums"
+                            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}
+                          >
+                            <strong className="mono">+{row.horizon}d:</strong>
+                            {row.members.map((m) => (
+                              <Badge key={m.member} tone="neutral">
+                                {m.member}: {m.percentText}
+                              </Badge>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="kpi-grid">
+                  {sortedForecasts.map((item) => {
+                    const fcCurrency = forecast.currency || currency;
+                    return (
+                      <div key={item.horizonDays} className="kpi-card">
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                          }}
                         >
-                          {formatTxSignedAmount(tx.amount, tx.direction, txCurrency)}
+                          <span className="kpi-label">+{item.horizonDays} Day Horizon</span>
+                          <Badge tone="teal">{item.targetDate}</Badge>
+                        </div>
+                        <span className="kpi-value tabular-nums">
+                          {formatMoneyDisplay(item.predictedClosingBalance, fcCurrency)}
                         </span>
+                        <span className="kpi-meta tabular-nums">
+                          80% CI: {formatMoneyDisplay(item.interval80?.lower, fcCurrency)} →{' '}
+                          {formatMoneyDisplay(item.interval80?.upper, fcCurrency)}
+                        </span>
+                        <span className="kpi-meta tabular-nums">
+                          95% CI: {formatMoneyDisplay(item.interval95?.lower, fcCurrency)} →{' '}
+                          {formatMoneyDisplay(item.interval95?.upper, fcCurrency)}
+                        </span>
+                        <span className="kpi-meta">Residual count: {item.residualCount}</span>
                       </div>
                     );
                   })}
                 </div>
-              )}
-            </div>
-          </section>
 
-          <DisclaimerBanner title="Conditional Cash-Flow Roll-Forward Notice" text={CASH_FLOW_DISCLAIMER} />
-
-          {/* Compact Analytical KPI Strip (balanced 3x2 grid) */}
-          <section className="kpi-grid-6" aria-label="Cash-Flow Summary Metrics">
-            <div className="kpi-card">
-              <span className="kpi-label">Opening Cash</span>
-              <span className="kpi-value tabular-nums">
-                {formatMoneyDisplay(kpis.openingAmount, reportCurrency)}
-              </span>
-              <span className="kpi-meta mono">As of {kpis.openingDate}</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">Ending Closing Cash</span>
-              <span
-                className={`kpi-value tabular-nums ${
-                  compareMoneyStrings(kpis.endingClosing, '0.00') < 0 ? 'negative' : ''
-                }`}
-              >
-                {formatMoneyDisplay(kpis.endingClosing, reportCurrency)}
-              </span>
-              <span className="kpi-meta mono">Cutoff {kpis.endDate}</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">Minimum Balance</span>
-              <span
-                className={`kpi-value tabular-nums ${
-                  compareMoneyStrings(kpis.minBalance, '0.00') < 0
-                    ? 'negative'
-                    : compareMoneyStrings(kpis.minBalance, kpis.warningThreshold) < 0
-                      ? 'warning'
-                      : ''
-                }`}
-              >
-                {formatMoneyDisplay(kpis.minBalance, reportCurrency)}
-              </span>
-              <span className="kpi-meta mono">Observed {kpis.minDate}</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">Total Inflows</span>
-              <span className="kpi-value positive tabular-nums">
-                {formatMoneyDisplay(kpis.totalInflows, reportCurrency)}
-              </span>
-              <span className="kpi-meta">{kpis.dayCount} day(s) recorded</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">Total Outflows</span>
-              <span className="kpi-value tabular-nums">
-                {formatMoneyDisplay(kpis.totalOutflows, reportCurrency)}
-              </span>
-              <span className="kpi-meta">Gross daily disbursements</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">Liquidity Warnings</span>
-              <span
-                className={`kpi-value tabular-nums ${
-                  kpis.shortfallCount > 0
-                    ? 'negative'
-                    : kpis.belowBufferCount > 0
-                      ? 'warning'
-                      : 'positive'
-                }`}
-              >
-                {kpis.totalWarnings}
-              </span>
-              <span className="kpi-meta">
-                Buffer {formatMoneyDisplay(kpis.warningThreshold, reportCurrency)} ·{' '}
-                {kpis.shortfallCount} shortfall, {kpis.belowBufferCount} below buffer
-              </span>
-            </div>
-          </section>
-
-          {kpis.totalWarnings > 0 && (
-            <div className="banner banner-warning" role="note">
-              <AlertTriangle size={18} className="banner-icon" aria-hidden="true" />
-              <div className="banner-content">
-                <p className="banner-title">Liquidity Threshold Interpretation</p>
-                <p className="banner-text">
-                  <strong>POTENTIAL_CASH_SHORTFALL</strong> ({kpis.shortfallCount} day(s)) indicates a
-                  closing balance below {formatMoneyDisplay('0.00', reportCurrency)} under the supplied
-                  opening cash. <strong>BELOW_CONFIGURED_BUFFER</strong> ({kpis.belowBufferCount} day(s))
-                  indicates a non-negative closing balance below the configured{' '}
-                  {formatMoneyDisplay(kpis.warningThreshold, reportCurrency)} threshold.
-                </p>
+                {forecast.disclaimer && (
+                  <DisclaimerBanner title="Conditional Forecast Notice" text={forecast.disclaimer} />
+                )}
               </div>
-            </div>
-          )}
-
-          {/* Interactive Cash Flow & Conformal Forecast Chart */}
-          <CashFlowChart
-            days={cashFlowReport.days}
-            warnings={cashFlowReport.warnings}
-            warningThreshold={cashFlowReport.warningThreshold}
-            currency={reportCurrency}
-            forecast={forecast}
-          />
-        </>
+            )}
+          </section>
+        </div>
       )}
 
-      {/* Forecast Controls & Diagnostics Card (independent error boundary) */}
-      <section className="card section-stack" aria-label="Forecast Controls and Diagnostics">
-        <div className="card-header" style={{ marginBottom: 0 }}>
-          <div>
-            <h3 className="card-title">
-              <TrendingUp size={17} color="#8B5CF6" />
-              Conditional Forecast Controls &amp; Diagnostics
-            </h3>
-            <p className="card-subtitle">
-              Conformal prediction intervals derived strictly from historical daily closing balances
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm no-print"
-            onClick={() => setForecastNonce((n) => n + 1)}
-            disabled={forecastLoading}
-          >
-            <RefreshCw size={13} />
-            {forecastLoading ? 'Running Forecast…' : 'Re-run Forecast'}
-          </button>
-        </div>
-
-        <form className="toolbar no-print" onSubmit={handleApplyHorizons} style={{ marginBottom: 0 }} noValidate>
-          <div className="field" style={{ minWidth: 230 }}>
-            <label className="field-label" htmlFor="forecast-model-select">
-              Forecasting Model
-            </label>
-            <select
-              id="forecast-model-select"
-              className="select"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            >
-              {FORECAST_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field" style={{ minWidth: 220, flex: '1 1 220px', maxWidth: 340 }}>
-            <label className="field-label" htmlFor="forecast-horizons-input">
-              Horizons (unique integers 1..365)
-            </label>
-            <input
-              id="forecast-horizons-input"
-              type="text"
-              className={`input mono ${horizonsError ? 'input-error' : ''}`}
-              placeholder="e.g. 7,30"
-              value={horizonsDraft}
-              onChange={(e) => {
-                setHorizonsDraft(e.target.value);
-                if (horizonsError) setHorizonsError(null);
-              }}
-            />
-            {horizonsError && <span className="field-error">{horizonsError}</span>}
-          </div>
-
-          <button type="submit" className="btn btn-primary">
-            Apply Horizons
-          </button>
-
-          <div className="field">
-            <span className="field-label">Quick Presets</span>
-            <div className="btn-row">
-              {QUICK_HORIZONS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className={`btn btn-sm ${
-                    committedHorizons === preset && !horizonsError ? 'btn-primary' : 'btn-secondary'
-                  }`}
-                  onClick={() => handleQuickHorizon(preset)}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-          </div>
-        </form>
-
-        {forecastLoading && !forecast && (
-          <div className="kpi-grid" aria-busy="true">
-            <div className="skeleton" style={{ height: 88 }} />
-            <div className="skeleton" style={{ height: 88 }} />
-          </div>
-        )}
-
-        {forecastError && (
-          <ApiErrorAlert
-            error={forecastError}
-            title="Forecasting Service Unavailable or Input Rejected"
-            onRetry={() => setForecastNonce((n) => n + 1)}
-          />
-        )}
-
-        {forecast && (
-          <div className="section-stack" style={{ gap: 14 }}>
-            <div className="btn-row">
-              {forecast.model?.version && (
-                <Badge tone="indigo">Version: {forecast.model.version}</Badge>
-              )}
-              {forecast.model?.name && <Badge tone="neutral">Model: {forecast.model.name}</Badge>}
-              {forecast.model?.usesOpenInvoices && (
-                <Badge tone="teal">Invoice-Aware ML</Badge>
-              )}
-              {forecast.model?.openInvoiceCount != null && (
-                <Badge tone="sky">Open Invoices: {forecast.model.openInvoiceCount}</Badge>
-              )}
-              {forecast.model?.activeMembers?.length > 0 && (
-                <Badge tone="indigo">
-                  Active Members: {forecast.model.activeMembers.join(', ')}
-                </Badge>
-              )}
-              {forecast.model?.intervalMethod && (
-                <Badge tone="sky">Interval: {forecast.model.intervalMethod}</Badge>
-              )}
-              {forecast.model?.minHistoryDays !== undefined && (
-                <Badge tone="neutral">Min History: {forecast.model.minHistoryDays}d</Badge>
-              )}
-              {forecast.historyDays !== undefined && (
-                <Badge tone="teal">History Days: {forecast.historyDays}d</Badge>
-              )}
-              {forecast.originDate && (
-                <Badge tone="neutral">Origin: {forecast.originDate}</Badge>
-              )}
-            </div>
-
-            {forecast.model?.description && (
-              <p className="card-subtitle" style={{ margin: 0 }}>
-                {forecast.model.description}
-              </p>
-            )}
-
-            {ensembleWeightRows.length > 0 && (
-              <div
-                className="banner"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  borderColor: 'rgba(255, 255, 255, 0.12)',
-                  color: 'var(--text-primary)',
-                  padding: '12px 16px',
-                }}
-                aria-label="Ensemble Horizon Weights"
-              >
-                <div className="banner-content">
-                  <p className="banner-title" style={{ marginBottom: 4 }}>
-                    Ensemble Horizon Weights (Past OOS MAE Inverse-Squared)
-                  </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {ensembleWeightRows.map((row) => (
-                      <div
-                        key={row.horizon}
-                        className="tabular-nums"
-                        style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}
-                      >
-                        <strong className="mono">+{row.horizon}d:</strong>
-                        {row.members.map((m) => (
-                          <Badge key={m.member} tone="neutral">
-                            {m.member}: {m.percentText}
-                          </Badge>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="kpi-grid">
-              {sortedForecasts.map((item) => {
-                const fcCurrency = forecast.currency || currency;
-                return (
-                  <div key={item.horizonDays} className="kpi-card">
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                      }}
-                    >
-                      <span className="kpi-label">+{item.horizonDays} Day Horizon</span>
-                      <Badge tone="teal">{item.targetDate}</Badge>
-                    </div>
-                    <span className="kpi-value tabular-nums">
-                      {formatMoneyDisplay(item.predictedClosingBalance, fcCurrency)}
-                    </span>
-                    <span className="kpi-meta tabular-nums">
-                      80% CI: {formatMoneyDisplay(item.interval80?.lower, fcCurrency)} →{' '}
-                      {formatMoneyDisplay(item.interval80?.upper, fcCurrency)}
-                    </span>
-                    <span className="kpi-meta tabular-nums">
-                      95% CI: {formatMoneyDisplay(item.interval95?.lower, fcCurrency)} →{' '}
-                      {formatMoneyDisplay(item.interval95?.upper, fcCurrency)}
-                    </span>
-                    <span className="kpi-meta">Residual count: {item.residualCount}</span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {forecast.disclaimer && (
-              <DisclaimerBanner title="Conditional Forecast Notice" text={forecast.disclaimer} />
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Daily Roll-Forward Table */}
-      {cashFlowReport && (
-        <section className="card" aria-label="Daily Cash-Flow Roll-Forward Table">
-          <div className="card-header">
-            <div>
-              <h3 className="card-title">Daily Cash-Flow Roll-Forward Ledger</h3>
-              <p className="card-subtitle">
-                Deterministic daily opening, inflows, outflows, net movement, and closing balances
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm no-print"
-              onClick={handleExportCsv}
-              disabled={filteredDays.length === 0}
-            >
-              <Download size={14} />
-              Download Ledger CSV ({filteredDays.length})
-            </button>
-          </div>
-
-          <div className="toolbar no-print">
-            <div className="field" style={{ minWidth: 220 }}>
-              <label className="field-label" htmlFor="cashflow-date-search">
-                Search Date (YYYY-MM-DD)
-              </label>
-              <div style={{ position: 'relative' }}>
-                <Search
-                  size={14}
-                  style={{
-                    position: 'absolute',
-                    left: 10,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    color: 'var(--text-muted)',
-                    pointerEvents: 'none',
-                  }}
-                />
-                <input
-                  id="cashflow-date-search"
-                  type="text"
-                  className="input mono"
-                  style={{ paddingLeft: 30 }}
-                  placeholder="e.g. 2024-05"
-                  value={dateSearch}
-                  onChange={(e) => {
-                    setDateSearch(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                />
-              </div>
-            </div>
-
-            <label className="checkbox-label" style={{ paddingBottom: 8 }}>
-              <input
-                type="checkbox"
-                checked={warningsOnly}
-                onChange={(e) => {
-                  setWarningsOnly(e.target.checked);
-                  setCurrentPage(1);
-                }}
-              />
-              Warnings Only
-            </label>
-          </div>
-
-          {filteredDays.length === 0 ? (
-            <EmptyState
-              title="No matching roll-forward days"
-              description="Adjust your date search or uncheck Warnings Only to view daily balances."
-            />
-          ) : (
+      {subTab === 'charts' && (
+        <div
+          id="cf-panel-charts"
+          role="tabpanel"
+          aria-labelledby="cf-tab-charts"
+          className="section-stack"
+        >
+          {cashFlowReport && kpis && (
             <>
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th className="num">Opening Balance</th>
-                      <th className="num">Inflow</th>
-                      <th className="num">Outflow</th>
-                      <th className="num">Net Movement</th>
-                      <th className="num">Closing Balance</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paginatedDays.map((day) => {
-                      const warning = warningsByDate.get(day.date);
-                      const isShortfall = warning?.kind === 'POTENTIAL_CASH_SHORTFALL';
-                      const isBelowBuffer = warning?.kind === 'BELOW_CONFIGURED_BUFFER';
-                      const netCmp = compareMoneyStrings(day.netMovement, '0.00');
-                      const closingCmp = compareMoneyStrings(day.closingBalance, '0.00');
+              <DisclaimerBanner title="Conditional Cash-Flow Roll-Forward Notice" text={CASH_FLOW_DISCLAIMER} />
 
-                      return (
-                        <tr
-                          key={day.date}
-                          className={
-                            isShortfall ? 'row-danger' : isBelowBuffer ? 'row-warning' : undefined
-                          }
-                        >
-                          <td className="mono">{day.date}</td>
-                          <td className="num tabular-nums">
-                            {formatMoneyDisplay(day.openingBalance, reportCurrency)}
-                          </td>
-                          <td className="num tabular-nums">
-                            {formatMoneyDisplay(day.inflow, reportCurrency)}
-                          </td>
-                          <td className="num tabular-nums">
-                            {formatMoneyDisplay(day.outflow, reportCurrency)}
-                          </td>
-                          <td
-                            className="num tabular-nums"
-                            style={{
-                              color:
-                                netCmp > 0
-                                  ? 'var(--mint-300)'
-                                  : netCmp < 0
-                                    ? 'var(--rose-300)'
-                                    : undefined,
-                            }}
-                          >
-                            {formatMoneyDisplay(day.netMovement, reportCurrency, { showSign: true })}
-                          </td>
-                          <td
-                            className="num tabular-nums"
-                            style={{
-                              fontWeight: 600,
-                              color: closingCmp < 0 ? 'var(--rose-300)' : undefined,
-                            }}
-                          >
-                            {formatMoneyDisplay(day.closingBalance, reportCurrency)}
-                          </td>
-                          <td>
-                            {warning ? (
-                              <div className="toolbar-inline" style={{ gap: 6 }}>
-                                <Badge tone={isShortfall ? 'red' : 'amber'}>{warning.kind}</Badge>
-                                <span className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                                  Gap: {formatMoneyDisplay(warning.gapToThreshold, reportCurrency)}
-                                </span>
-                              </div>
-                            ) : (
-                              <Badge tone="green">OK</Badge>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="pagination-bar no-print">
-                <span>
-                  Showing {(safePage - 1) * PAGE_SIZE + 1}–
-                  {Math.min(safePage * PAGE_SIZE, filteredDays.length)} of {filteredDays.length} day(s)
-                </span>
-                <div className="btn-row">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={safePage <= 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  >
-                    <ChevronLeft size={14} />
-                    Previous
-                  </button>
-                  <span>
-                    Page {safePage} of {totalPages}
+              {/* Compact Analytical KPI Strip (balanced 3x2 grid) */}
+              <section className="kpi-grid-6" aria-label="Cash-Flow Summary Metrics">
+                <div className="kpi-card">
+                  <span className="kpi-label">Opening Cash</span>
+                  <span className="kpi-value tabular-nums">
+                    {formatMoneyDisplay(kpis.openingAmount, reportCurrency)}
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  >
-                    Next
-                    <ChevronRight size={14} />
-                  </button>
+                  <span className="kpi-meta mono">As of {kpis.openingDate}</span>
                 </div>
-              </div>
+
+                <div className="kpi-card">
+                  <span className="kpi-label">Ending Closing Cash</span>
+                  <span
+                    className={`kpi-value tabular-nums ${
+                      compareMoneyStrings(kpis.endingClosing, '0.00') < 0 ? 'negative' : ''
+                    }`}
+                  >
+                    {formatMoneyDisplay(kpis.endingClosing, reportCurrency)}
+                  </span>
+                  <span className="kpi-meta mono">Cutoff {kpis.endDate}</span>
+                </div>
+
+                <div className="kpi-card">
+                  <span className="kpi-label">Minimum Balance</span>
+                  <span
+                    className={`kpi-value tabular-nums ${
+                      compareMoneyStrings(kpis.minBalance, '0.00') < 0
+                        ? 'negative'
+                        : compareMoneyStrings(kpis.minBalance, kpis.warningThreshold) < 0
+                          ? 'warning'
+                          : ''
+                    }`}
+                  >
+                    {formatMoneyDisplay(kpis.minBalance, reportCurrency)}
+                  </span>
+                  <span className="kpi-meta mono">Observed {kpis.minDate}</span>
+                </div>
+
+                <div className="kpi-card">
+                  <span className="kpi-label">Total Inflows</span>
+                  <span className="kpi-value positive tabular-nums">
+                    {formatMoneyDisplay(kpis.totalInflows, reportCurrency)}
+                  </span>
+                  <span className="kpi-meta">{kpis.dayCount} day(s) recorded</span>
+                </div>
+
+                <div className="kpi-card">
+                  <span className="kpi-label">Total Outflows</span>
+                  <span className="kpi-value tabular-nums">
+                    {formatMoneyDisplay(kpis.totalOutflows, reportCurrency)}
+                  </span>
+                  <span className="kpi-meta">Gross daily disbursements</span>
+                </div>
+
+                <div className="kpi-card">
+                  <span className="kpi-label">Liquidity Warnings</span>
+                  <span
+                    className={`kpi-value tabular-nums ${
+                      kpis.shortfallCount > 0
+                        ? 'negative'
+                        : kpis.belowBufferCount > 0
+                          ? 'warning'
+                          : 'positive'
+                    }`}
+                  >
+                    {kpis.totalWarnings}
+                  </span>
+                  <span className="kpi-meta">
+                    Buffer {formatMoneyDisplay(kpis.warningThreshold, reportCurrency)} ·{' '}
+                    {kpis.shortfallCount} shortfall, {kpis.belowBufferCount} below buffer
+                  </span>
+                </div>
+              </section>
+
+              {kpis.totalWarnings > 0 && (
+                <div className="banner banner-warning" role="note">
+                  <AlertTriangle size={18} className="banner-icon" aria-hidden="true" />
+                  <div className="banner-content">
+                    <p className="banner-title">Liquidity Threshold Interpretation</p>
+                    <p className="banner-text">
+                      <strong>POTENTIAL_CASH_SHORTFALL</strong> ({kpis.shortfallCount} day(s)) indicates a
+                      closing balance below {formatMoneyDisplay('0.00', reportCurrency)} under the supplied
+                      opening cash. <strong>BELOW_CONFIGURED_BUFFER</strong> ({kpis.belowBufferCount} day(s))
+                      indicates a non-negative closing balance below the configured{' '}
+                      {formatMoneyDisplay(kpis.warningThreshold, reportCurrency)} threshold.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Interactive Cash Flow & Conformal Forecast Chart */}
+              <CashFlowChart
+                days={cashFlowReport.days}
+                warnings={cashFlowReport.warnings}
+                warningThreshold={cashFlowReport.warningThreshold}
+                currency={reportCurrency}
+                forecast={forecast}
+              />
             </>
           )}
-        </section>
+        </div>
+      )}
+
+      {/* Daily Roll-Forward Table */}
+      {subTab === 'ledger' && (
+        <div
+          id="cf-panel-ledger"
+          role="tabpanel"
+          aria-labelledby="cf-tab-ledger"
+          className="section-stack"
+        >
+          {cashFlowReport && (
+            <section className="card" aria-label="Daily Cash-Flow Roll-Forward Table">
+              <div className="card-header">
+                <div>
+                  <h3 className="card-title">Daily Cash-Flow Roll-Forward Ledger</h3>
+                  <p className="card-subtitle">
+                    Deterministic daily opening, inflows, outflows, net movement, and closing balances
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm no-print"
+                  onClick={handleExportCsv}
+                  disabled={filteredDays.length === 0}
+                >
+                  <Download size={14} />
+                  Download Ledger CSV ({filteredDays.length})
+                </button>
+              </div>
+
+              <div className="toolbar no-print">
+                <div className="field" style={{ minWidth: 220 }}>
+                  <label className="field-label" htmlFor="cashflow-date-search">
+                    Search Date (YYYY-MM-DD)
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <Search
+                      size={14}
+                      style={{
+                        position: 'absolute',
+                        left: 10,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--text-muted)',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                    <input
+                      id="cashflow-date-search"
+                      type="text"
+                      className="input mono"
+                      style={{ paddingLeft: 30 }}
+                      placeholder="e.g. 2024-05"
+                      value={dateSearch}
+                      onChange={(e) => {
+                        setDateSearch(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <label className="checkbox-label" style={{ paddingBottom: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={warningsOnly}
+                    onChange={(e) => {
+                      setWarningsOnly(e.target.checked);
+                      setCurrentPage(1);
+                    }}
+                  />
+                  Warnings Only
+                </label>
+              </div>
+
+              {filteredDays.length === 0 ? (
+                <EmptyState
+                  title="No matching roll-forward days"
+                  description="Adjust your date search or uncheck Warnings Only to view daily balances."
+                />
+              ) : (
+                <>
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th className="num">Opening Balance</th>
+                          <th className="num">Inflow</th>
+                          <th className="num">Outflow</th>
+                          <th className="num">Net Movement</th>
+                          <th className="num">Closing Balance</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {paginatedDays.map((day) => {
+                          const warning = warningsByDate.get(day.date);
+                          const isShortfall = warning?.kind === 'POTENTIAL_CASH_SHORTFALL';
+                          const isBelowBuffer = warning?.kind === 'BELOW_CONFIGURED_BUFFER';
+                          const netCmp = compareMoneyStrings(day.netMovement, '0.00');
+                          const closingCmp = compareMoneyStrings(day.closingBalance, '0.00');
+
+                          return (
+                            <tr
+                              key={day.date}
+                              className={
+                                isShortfall ? 'row-danger' : isBelowBuffer ? 'row-warning' : undefined
+                              }
+                            >
+                              <td className="mono">{day.date}</td>
+                              <td className="num tabular-nums">
+                                {formatMoneyDisplay(day.openingBalance, reportCurrency)}
+                              </td>
+                              <td className="num tabular-nums">
+                                {formatMoneyDisplay(day.inflow, reportCurrency)}
+                              </td>
+                              <td className="num tabular-nums">
+                                {formatMoneyDisplay(day.outflow, reportCurrency)}
+                              </td>
+                              <td
+                                className="num tabular-nums"
+                                style={{
+                                  color:
+                                    netCmp > 0
+                                      ? 'var(--mint-300)'
+                                      : netCmp < 0
+                                        ? 'var(--rose-300)'
+                                        : undefined,
+                                }}
+                              >
+                                {formatMoneyDisplay(day.netMovement, reportCurrency, { showSign: true })}
+                              </td>
+                              <td
+                                className="num tabular-nums"
+                                style={{
+                                  fontWeight: 600,
+                                  color: closingCmp < 0 ? 'var(--rose-300)' : undefined,
+                                }}
+                              >
+                                {formatMoneyDisplay(day.closingBalance, reportCurrency)}
+                              </td>
+                              <td>
+                                {warning ? (
+                                  <div className="toolbar-inline" style={{ gap: 6 }}>
+                                    <Badge tone={isShortfall ? 'red' : 'amber'}>{warning.kind}</Badge>
+                                    <span className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                      Gap: {formatMoneyDisplay(warning.gapToThreshold, reportCurrency)}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <Badge tone="green">OK</Badge>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="pagination-bar no-print">
+                    <span>
+                      Showing {(safePage - 1) * PAGE_SIZE + 1}–
+                      {Math.min(safePage * PAGE_SIZE, filteredDays.length)} of {filteredDays.length} day(s)
+                    </span>
+                    <div className="btn-row">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={safePage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      >
+                        <ChevronLeft size={14} />
+                        Previous
+                      </button>
+                      <span>
+                        Page {safePage} of {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      >
+                        Next
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+        </div>
       )}
     </div>
   );

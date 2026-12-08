@@ -201,6 +201,8 @@ function PaginationBar({ page, totalPages, totalItems, itemLabel, onPageChange }
 }
 
 export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = '', defaultTo = '' }) {
+  const [activeSection, setActiveSection] = useState('invoices');
+
   // Section A state: Invoice Settlement & Overdue Aging
   const [asOfDate, setAsOfDate] = useState(() => defaultAsOfDate || '');
   const [asOfValidationError, setAsOfValidationError] = useState('');
@@ -607,8 +609,48 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
 
   return (
     <div className="section-stack">
+      <div
+        className="segmented-tabs no-print"
+        role="tablist"
+        aria-label="Invoices and Ledger Sections"
+      >
+        <button
+          type="button"
+          role="tab"
+          id="inv-tab-summary"
+          aria-selected={activeSection === 'invoices'}
+          aria-controls="inv-panel-summary"
+          className={`segmented-tab ${activeSection === 'invoices' ? 'active' : ''}`}
+          onClick={() => setActiveSection('invoices')}
+        >
+          Invoice Summary
+          {summary?.invoices && (
+            <span className="segmented-tab-count tabular-nums">{summary.invoices.length}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="inv-tab-ledger"
+          aria-selected={activeSection === 'ledger'}
+          aria-controls="inv-panel-ledger"
+          className={`segmented-tab ${activeSection === 'ledger' ? 'active' : ''}`}
+          onClick={() => setActiveSection('ledger')}
+        >
+          Transactions Ledger
+          {ledger?.transactions && (
+            <span className="segmented-tab-count tabular-nums">{ledger.transactions.length}</span>
+          )}
+        </button>
+      </div>
+
       {/* Section A: Invoice Settlement & Overdue Aging */}
-      <section className="card section-stack" aria-label="Invoice Settlement and Overdue Aging">
+      {activeSection === 'invoices' && (
+        <section
+          id="inv-panel-summary"
+          className="card section-stack"
+          aria-label="Invoice Settlement and Overdue Aging"
+        >
         <div className="card-header" style={{ marginBottom: 0 }}>
           <div>
             <h3 className="card-title">
@@ -702,69 +744,67 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
               />
             </div>
 
-            {/* 6-Bucket Breakdown Table */}
-            <div>
-              <div className="card-header" style={{ marginBottom: 10 }}>
-                <div>
-                  <h4 className="card-title" style={{ fontSize: 14.5 }}>
-                    6-Bucket Settlement Breakdown
-                  </h4>
-                  <p className="card-subtitle">
-                    INFLOW and OUTFLOW grouped by effective status (UNPAID, PARTIALLY_PAID, PAID).
-                  </p>
+            {/* 6-Bucket Breakdown Table (Collapsible for calmer layout) */}
+            <details className="dossier-disclosure">
+              <summary className="dossier-disclosure-summary">
+                <span>6-Bucket Settlement Breakdown (INFLOW / OUTFLOW × Status)</span>
+              </summary>
+              <div className="dossier-disclosure-body">
+                <p className="card-subtitle" style={{ margin: 0 }}>
+                  INFLOW and OUTFLOW grouped by effective status (UNPAID, PARTIALLY_PAID, PAID).
+                </p>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Direction</th>
+                        <th>Effective Status</th>
+                        <th className="num">Count</th>
+                        <th className="num">Face Amount</th>
+                        <th className="num">Paid To Date</th>
+                        <th className="num">Outstanding</th>
+                        <th className="num">Overdue Count</th>
+                        <th className="num">Overdue Outstanding</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bucketRows.map((b) => {
+                        const hasOverdue =
+                          Number(b.overdueCount || 0) > 0 ||
+                          compareMoneyStrings(b.overdueOutstanding || '0.00', '0.00') > 0;
+                        return (
+                          <tr key={`${b.direction}-${b.status}`}>
+                            <td>
+                              <Badge tone={directionTone(b.direction)}>{b.direction}</Badge>
+                            </td>
+                            <td>
+                              <Badge tone={statusTone(b.status)}>{b.status}</Badge>
+                            </td>
+                            <td className="num tabular-nums">{b.count}</td>
+                            <td className="num tabular-nums">
+                              {formatMoneyDisplay(b.faceAmount, summaryCurrency)}
+                            </td>
+                            <td className="num tabular-nums">
+                              {formatMoneyDisplay(b.paidToDate, summaryCurrency)}
+                            </td>
+                            <td className="num tabular-nums">
+                              {formatMoneyDisplay(b.outstanding, summaryCurrency)}
+                            </td>
+                            <td className="num tabular-nums">{b.overdueCount}</td>
+                            <td
+                              className="num tabular-nums"
+                              style={hasOverdue ? { color: 'var(--rose-300)', fontWeight: 600 } : undefined}
+                            >
+                              {formatMoneyDisplay(b.overdueOutstanding, summaryCurrency)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               </div>
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Direction</th>
-                      <th>Effective Status</th>
-                      <th className="num">Count</th>
-                      <th className="num">Face Amount</th>
-                      <th className="num">Paid To Date</th>
-                      <th className="num">Outstanding</th>
-                      <th className="num">Overdue Count</th>
-                      <th className="num">Overdue Outstanding</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bucketRows.map((b) => {
-                      const hasOverdue =
-                        Number(b.overdueCount || 0) > 0 ||
-                        compareMoneyStrings(b.overdueOutstanding || '0.00', '0.00') > 0;
-                      return (
-                        <tr key={`${b.direction}-${b.status}`}>
-                          <td>
-                            <Badge tone={directionTone(b.direction)}>{b.direction}</Badge>
-                          </td>
-                          <td>
-                            <Badge tone={statusTone(b.status)}>{b.status}</Badge>
-                          </td>
-                          <td className="num tabular-nums">{b.count}</td>
-                          <td className="num tabular-nums">
-                            {formatMoneyDisplay(b.faceAmount, summaryCurrency)}
-                          </td>
-                          <td className="num tabular-nums">
-                            {formatMoneyDisplay(b.paidToDate, summaryCurrency)}
-                          </td>
-                          <td className="num tabular-nums">
-                            {formatMoneyDisplay(b.outstanding, summaryCurrency)}
-                          </td>
-                          <td className="num tabular-nums">{b.overdueCount}</td>
-                          <td
-                            className="num tabular-nums"
-                            style={hasOverdue ? { color: 'var(--rose-300)', fontWeight: 600 } : undefined}
-                          >
-                            {formatMoneyDisplay(b.overdueOutstanding, summaryCurrency)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            </details>
 
             {/* Filterable & Paginated Invoice Position Table */}
             <div>
@@ -989,10 +1029,16 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
             </div>
           </>
         )}
-      </section>
+        </section>
+      )}
 
       {/* Section B: Recorded Transactions Ledger */}
-      <section className="card section-stack" aria-label="Recorded Transactions Ledger">
+      {activeSection === 'ledger' && (
+        <section
+          id="inv-panel-ledger"
+          className="card section-stack"
+          aria-label="Recorded Transactions Ledger"
+        >
         <div className="card-header" style={{ marginBottom: 0 }}>
           <div>
             <h3 className="card-title">
@@ -1279,7 +1325,8 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
             )}
           </>
         )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }
