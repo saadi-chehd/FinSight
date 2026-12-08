@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import { Activity } from 'lucide-react';
 import {
   formatCentsToRaw,
@@ -43,6 +43,8 @@ export function CashFlowChart({
   const [zoomWindow, setZoomWindow] = useState('all');
   const [hoverInfo, setHoverInfo] = useState(null);
   const svgRef = useRef(null);
+  const uid = useId();
+  const areaGradId = `cashflow-area-${uid}`;
 
   const warningsByDate = useMemo(() => {
     const map = new Map();
@@ -160,6 +162,12 @@ export function CashFlowChart({
       .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
       .join(' ');
 
+    const baselineY = PAD.top + PLOT_HEIGHT;
+    const histAreaPath =
+      plottedHist.length > 1
+        ? `${histPath} L ${plottedHist[plottedHist.length - 1].x.toFixed(2)} ${baselineY.toFixed(2)} L ${plottedHist[0].x.toFixed(2)} ${baselineY.toFixed(2)} Z`
+        : '';
+
     const originX = xScale(originMs);
     const originY = yScale(originBalanceCents);
 
@@ -213,6 +221,7 @@ export function CashFlowChart({
       plottedHist,
       plottedForecast,
       histPath,
+      histAreaPath,
       forecastLinePath,
       band80Points,
       band95Points,
@@ -278,7 +287,7 @@ export function CashFlowChart({
       <div className="card-header">
         <div>
           <h3 className="card-title">
-            <Activity size={17} color="var(--accent-primary)" />
+            <Activity size={17} color="#2DD4BF" />
             Daily Closing Cash Balance &amp; Conditional Forecast Fan
           </h3>
           <p className="card-subtitle">
@@ -316,6 +325,14 @@ export function CashFlowChart({
             role="img"
             aria-label="Cash flow closing balance and conditional forecast chart"
           >
+            <defs>
+              <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#2DD4BF" stopOpacity="0.28" />
+                <stop offset="70%" stopColor="#2DD4BF" stopOpacity="0.06" />
+                <stop offset="100%" stopColor="#2DD4BF" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+
             {/* Horizontal Y-Axis Gridlines */}
             {chartModel.yTicks.map((tick, idx) => (
               <g key={idx}>
@@ -324,7 +341,7 @@ export function CashFlowChart({
                   x2={VIEW_WIDTH - PAD.right}
                   y1={tick.y}
                   y2={tick.y}
-                  stroke="#e2e8f0"
+                  stroke="rgba(255,255,255,0.08)"
                   strokeWidth="1"
                 />
                 <text
@@ -332,7 +349,7 @@ export function CashFlowChart({
                   y={tick.y + 4}
                   textAnchor="end"
                   fontSize="11"
-                  fill="#64748b"
+                  fill="#94A3B8"
                   fontFamily="var(--font-mono)"
                 >
                   {tick.label}
@@ -348,7 +365,7 @@ export function CashFlowChart({
                   x2={tick.x}
                   y1={PAD.top + PLOT_HEIGHT}
                   y2={PAD.top + PLOT_HEIGHT + 5}
-                  stroke="#cbd5e1"
+                  stroke="rgba(255,255,255,0.18)"
                   strokeWidth="1"
                 />
                 <text
@@ -356,7 +373,7 @@ export function CashFlowChart({
                   y={VIEW_HEIGHT - 12}
                   textAnchor={idx === 0 ? 'start' : idx === chartModel.xTicks.length - 1 ? 'end' : 'middle'}
                   fontSize="11"
-                  fill="#64748b"
+                  fill="#94A3B8"
                   fontFamily="var(--font-mono)"
                 >
                   {tick.label}
@@ -371,7 +388,7 @@ export function CashFlowChart({
                 x2={VIEW_WIDTH - PAD.right}
                 y1={chartModel.zeroY}
                 y2={chartModel.zeroY}
-                stroke="#94a3b8"
+                stroke="rgba(148, 163, 184, 0.35)"
                 strokeWidth="1"
                 strokeDasharray="2 3"
               />
@@ -383,26 +400,27 @@ export function CashFlowChart({
               x2={VIEW_WIDTH - PAD.right}
               y1={chartModel.thresholdY}
               y2={chartModel.thresholdY}
-              stroke="#d97706"
+              stroke="#F59E0B"
               strokeWidth="1.5"
               strokeDasharray="6 4"
             />
             <text
-              x={PAD.left + 6}
+              x={VIEW_WIDTH - PAD.right - 6}
               y={Math.max(PAD.top + 12, chartModel.thresholdY - 6)}
+              textAnchor="end"
               fontSize="11"
               fontWeight="600"
-              fill="#b45309"
+              fill="#FCD34D"
             >
               Warning Buffer: {formatMoneyDisplay(warningThreshold, currency)}
             </text>
 
             {/* Conformal Forecast Bands (95% outer, 80% inner) */}
             {chartModel.band95Points && (
-              <polygon points={chartModel.band95Points} fill="rgba(59, 130, 246, 0.14)" />
+              <polygon points={chartModel.band95Points} fill="rgba(139, 92, 246, 0.14)" />
             )}
             {chartModel.band80Points && (
-              <polygon points={chartModel.band80Points} fill="rgba(37, 99, 235, 0.24)" />
+              <polygon points={chartModel.band80Points} fill="rgba(139, 92, 246, 0.26)" />
             )}
 
             {/* Origin Date Vertical Divider */}
@@ -413,20 +431,25 @@ export function CashFlowChart({
                   x2={chartModel.originX}
                   y1={PAD.top}
                   y2={PAD.top + PLOT_HEIGHT}
-                  stroke="#334155"
+                  stroke="rgba(255, 255, 255, 0.24)"
                   strokeWidth="1.25"
                   strokeDasharray="4 4"
                 />
                 <text
-                  x={Math.min(VIEW_WIDTH - PAD.right - 96, chartModel.originX + 6)}
+                  x={Math.min(VIEW_WIDTH - PAD.right - 110, chartModel.originX + 6)}
                   y={PAD.top + 12}
                   fontSize="11"
                   fontWeight="600"
-                  fill="#334155"
+                  fill="#CBD5E1"
                 >
                   Origin: {chartModel.originDate}
                 </text>
               </g>
+            )}
+
+            {/* Soft Mint Area Fill underneath Historical Curve */}
+            {chartModel.histAreaPath && (
+              <path d={chartModel.histAreaPath} fill={`url(#${areaGradId})`} />
             )}
 
             {/* Historical Closing Balance Line */}
@@ -434,8 +457,8 @@ export function CashFlowChart({
               <path
                 d={chartModel.histPath}
                 fill="none"
-                stroke="#2563eb"
-                strokeWidth="2.25"
+                stroke="#2DD4BF"
+                strokeWidth="2.4"
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
@@ -444,7 +467,7 @@ export function CashFlowChart({
                 cx={chartModel.plottedHist[0].x}
                 cy={chartModel.plottedHist[0].y}
                 r="4.5"
-                fill="#2563eb"
+                fill="#2DD4BF"
               />
             )}
 
@@ -459,7 +482,7 @@ export function CashFlowChart({
                     cx={p.x}
                     cy={p.y}
                     r="4.5"
-                    fill={isShortfall ? '#dc2626' : '#d97706'}
+                    fill={isShortfall ? '#F43F5E' : '#F59E0B'}
                     stroke="#ffffff"
                     strokeWidth="1.5"
                   />
@@ -471,18 +494,37 @@ export function CashFlowChart({
               <path
                 d={chartModel.forecastLinePath}
                 fill="none"
-                stroke="#0d9488"
-                strokeWidth="2.25"
+                stroke="#8B5CF6"
+                strokeWidth="2.4"
                 strokeDasharray="6 4"
               />
             )}
+
+            {/* Glowing White-Ringed Mint Node at Origin / Cutoff Date */}
+            <g pointerEvents="none">
+              <circle
+                cx={chartModel.originX}
+                cy={chartModel.originY}
+                r="9.5"
+                fill="rgba(45, 212, 191, 0.24)"
+              />
+              <circle
+                cx={chartModel.originX}
+                cy={chartModel.originY}
+                r="4.8"
+                fill="#2DD4BF"
+                stroke="#ffffff"
+                strokeWidth="2.2"
+              />
+            </g>
+
             {chartModel.plottedForecast.map((fp) => (
               <circle
                 key={fp.date}
                 cx={fp.x}
                 cy={fp.y}
                 r="4.5"
-                fill="#0d9488"
+                fill="#8B5CF6"
                 stroke="#ffffff"
                 strokeWidth="1.5"
               />
@@ -496,15 +538,14 @@ export function CashFlowChart({
                   x2={hoverInfo.point.x}
                   y1={PAD.top}
                   y2={PAD.top + PLOT_HEIGHT}
-                  stroke="#0f172a"
-                  strokeOpacity="0.35"
+                  stroke="rgba(255, 255, 255, 0.35)"
                   strokeWidth="1"
                 />
                 <circle
                   cx={hoverInfo.point.x}
                   cy={hoverInfo.point.y}
                   r="5.5"
-                  fill={hoverInfo.point.kind === 'forecast' ? '#0d9488' : '#2563eb'}
+                  fill={hoverInfo.point.kind === 'forecast' ? '#8B5CF6' : '#2DD4BF'}
                   stroke="#ffffff"
                   strokeWidth="2"
                 />
@@ -526,7 +567,7 @@ export function CashFlowChart({
             />
           </svg>
 
-          {/* Floating Tooltip */}
+          {/* Floating Dark Frosted Tooltip */}
           {hoverInfo && (
             <div
               className="chart-tooltip"
@@ -591,7 +632,7 @@ export function CashFlowChart({
                     95% CI: {formatMoneyDisplay(hoverInfo.point.forecast.interval95.lower, currency)} →{' '}
                     {formatMoneyDisplay(hoverInfo.point.forecast.interval95.upper, currency)}
                   </div>
-                  <div style={{ opacity: 0.85, marginTop: 2 }}>
+                  <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
                     Residuals: {hoverInfo.point.forecast.residualCount}
                   </div>
                 </div>
@@ -602,14 +643,14 @@ export function CashFlowChart({
           {/* Legend */}
           <div className="chart-legend">
             <span className="legend-item">
-              <span className="legend-swatch" style={{ background: '#2563eb' }} />
+              <span className="legend-swatch" style={{ background: '#2DD4BF' }} />
               Historical Closing Balance
             </span>
             <span className="legend-item">
               <span
                 className="legend-swatch"
                 style={{
-                  background: 'repeating-linear-gradient(90deg, #d97706 0 6px, transparent 6px 10px)',
+                  background: 'repeating-linear-gradient(90deg, #F59E0B 0 6px, transparent 6px 10px)',
                 }}
               />
               Warning Buffer ({formatMoneyDisplay(warningThreshold, currency)})
@@ -617,14 +658,14 @@ export function CashFlowChart({
             <span className="legend-item">
               <span
                 className="legend-swatch"
-                style={{ width: 9, height: 9, borderRadius: '50%', background: '#dc2626' }}
+                style={{ width: 9, height: 9, borderRadius: '50%', background: '#F43F5E' }}
               />
               Shortfall (&lt; 0.00)
             </span>
             <span className="legend-item">
               <span
                 className="legend-swatch"
-                style={{ width: 9, height: 9, borderRadius: '50%', background: '#d97706' }}
+                style={{ width: 9, height: 9, borderRadius: '50%', background: '#F59E0B' }}
               />
               Below Buffer
             </span>
@@ -634,17 +675,17 @@ export function CashFlowChart({
                   <span
                     className="legend-swatch"
                     style={{
-                      background: 'repeating-linear-gradient(90deg, #0d9488 0 6px, transparent 6px 10px)',
+                      background: 'repeating-linear-gradient(90deg, #8B5CF6 0 6px, transparent 6px 10px)',
                     }}
                   />
                   Predicted Balance
                 </span>
                 <span className="legend-item">
-                  <span className="legend-band" style={{ background: 'rgba(37, 99, 235, 0.24)' }} />
+                  <span className="legend-band" style={{ background: 'rgba(139, 92, 246, 0.26)' }} />
                   80% Conformal Band
                 </span>
                 <span className="legend-item">
-                  <span className="legend-band" style={{ background: 'rgba(59, 130, 246, 0.14)' }} />
+                  <span className="legend-band" style={{ background: 'rgba(139, 92, 246, 0.14)' }} />
                   95% Conformal Band
                 </span>
               </>

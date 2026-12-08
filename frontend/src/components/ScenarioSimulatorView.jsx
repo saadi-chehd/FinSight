@@ -546,7 +546,7 @@ export function ScenarioSimulatorView({ sme, params }) {
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <Plus size={16} color="var(--accent-primary)" />
+                <Plus size={16} color="var(--violet-400)" />
                 Create Scenario
               </h2>
               <p className="card-subtitle">
@@ -613,10 +613,12 @@ export function ScenarioSimulatorView({ sme, params }) {
               <div className="section-stack" style={{ gap: 12 }}>
                 <div
                   style={{
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--surface-muted)',
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid rgba(255, 255, 255, 0.10)',
+                    background: 'rgba(255, 255, 255, 0.04)',
+                    backdropFilter: 'blur(12px)',
+                    WebkitBackdropFilter: 'blur(12px)',
                   }}
                 >
                   <div className="toolbar" style={{ marginBottom: 8 }}>
@@ -639,7 +641,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                       <div style={{ position: 'relative' }}>
                         <Search
                           size={14}
-                          color="var(--slate-400)"
+                          color="var(--text-muted)"
                           style={{ position: 'absolute', left: 10, top: 10, pointerEvents: 'none' }}
                         />
                         <input
@@ -694,7 +696,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                           gap: 8,
                         }}
                       >
-                        <strong style={{ fontSize: 12.5, color: 'var(--navy-800)' }}>
+                        <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
                           Delay Adjustment #{idx + 1}
                         </strong>
                         {lateRows.length > 1 && (
@@ -814,7 +816,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                           gap: 8,
                         }}
                       >
-                        <strong style={{ fontSize: 12.5, color: 'var(--navy-800)' }}>
+                        <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
                           New Contract Inflow #{idx + 1}
                         </strong>
                         {contractRows.length > 1 && (
@@ -896,7 +898,7 @@ export function ScenarioSimulatorView({ sme, params }) {
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <GitBranch size={16} color="var(--accent-primary)" />
+                <GitBranch size={16} color="var(--violet-400)" />
                 Saved Scenarios ({scenarios.length})
               </h2>
               <p className="card-subtitle">
@@ -961,7 +963,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                       }}
                     >
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, color: 'var(--navy-900)', fontSize: 13.5 }}>
+                        <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: 13.5 }}>
                           {scenario.name}
                         </div>
                         <div className="field-hint" style={{ marginTop: 2 }}>
@@ -976,7 +978,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                     <div
                       style={{
                         fontSize: 12.5,
-                        color: 'var(--slate-600)',
+                        color: 'var(--text-secondary)',
                         lineHeight: 1.4,
                       }}
                     >
@@ -1191,7 +1193,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                 <h3 className="card-title">Simulation Notes</h3>
               </div>
               {Array.isArray(simResult.notes) && simResult.notes.length > 0 ? (
-                <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--navy-800)' }}>
+                <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--text-secondary)' }}>
                   {simResult.notes.map((note, idx) => (
                     <li key={idx} style={{ marginBottom: 4 }}>
                       {note}
@@ -1296,7 +1298,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                               <td className="num">
                                 {formatMoneyDisplay(day.baselineClosingBalance, currency)}
                               </td>
-                              <td className="num" style={{ fontWeight: 600 }}>
+                              <td className="num" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                                 {formatMoneyDisplay(day.scenarioClosingBalance, currency)}
                               </td>
                               <td
@@ -1305,10 +1307,10 @@ export function ScenarioSimulatorView({ sme, params }) {
                                   fontWeight: 700,
                                   color:
                                     deltaCmp > 0
-                                      ? 'var(--green-700)'
+                                      ? '#34d399'
                                       : deltaCmp < 0
-                                        ? 'var(--red-700)'
-                                        : 'var(--slate-500)',
+                                        ? '#fda4af'
+                                        : 'var(--text-muted)',
                                 }}
                               >
                                 {formatMoneyDisplay(day.closingBalanceDelta, currency, {

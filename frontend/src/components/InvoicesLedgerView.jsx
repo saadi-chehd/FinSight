@@ -83,11 +83,36 @@ function DirectionSummaryCard({ title, direction, totals, currency }) {
   const hasOverdue = totals.overdueCount > 0 || compareMoneyStrings(totals.overdueOutstanding, '0.00') > 0;
 
   return (
-    <div className="card" style={{ padding: '16px' }}>
+    <div
+      className="card"
+      style={{
+        padding: '18px',
+        background: 'rgba(255, 255, 255, 0.035)',
+        borderColor: 'rgba(255, 255, 255, 0.10)',
+      }}
+    >
       <div className="card-header" style={{ marginBottom: 12 }}>
         <div>
           <h4 className="card-title" style={{ fontSize: 14.5 }}>
-            {isInflow ? <ArrowDownLeft size={16} color="var(--teal-600)" /> : <ArrowUpRight size={16} color="var(--indigo-600)" />}
+            <span
+              aria-hidden="true"
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 10,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: isInflow ? 'rgba(45, 212, 191, 0.14)' : 'rgba(139, 92, 246, 0.16)',
+                border: isInflow
+                  ? '1px solid rgba(45, 212, 191, 0.32)'
+                  : '1px solid rgba(167, 139, 250, 0.32)',
+                color: isInflow ? 'var(--mint-400)' : 'var(--violet-400)',
+                flexShrink: 0,
+              }}
+            >
+              {isInflow ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+            </span>
             {title}
           </h4>
           <p className="card-subtitle">
@@ -101,7 +126,12 @@ function DirectionSummaryCard({ title, direction, totals, currency }) {
         <div className="kpi-card" style={{ padding: '10px 12px' }}>
           <span className="kpi-label">Total Invoices</span>
           <span className="kpi-value tabular-nums" style={{ fontSize: 17 }}>{totals.count}</span>
-          <span className="kpi-meta">Overdue: {totals.overdueCount}</span>
+          <span
+            className="kpi-meta"
+            style={totals.overdueCount > 0 ? { color: 'var(--rose-300)' } : undefined}
+          >
+            Overdue: {totals.overdueCount}
+          </span>
         </div>
 
         <div className="kpi-card" style={{ padding: '10px 12px' }}>
@@ -114,7 +144,13 @@ function DirectionSummaryCard({ title, direction, totals, currency }) {
 
         <div className="kpi-card" style={{ padding: '10px 12px' }}>
           <span className="kpi-label">Outstanding</span>
-          <span className="kpi-value tabular-nums" style={{ fontSize: 17 }}>
+          <span
+            className="kpi-value tabular-nums"
+            style={{
+              fontSize: 17,
+              color: isInflow ? 'var(--mint-400)' : 'var(--text-primary)',
+            }}
+          >
             {formatMoneyDisplay(totals.outstanding, currency)}
           </span>
         </div>
@@ -576,7 +612,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
         <div className="card-header" style={{ marginBottom: 0 }}>
           <div>
             <h3 className="card-title">
-              <FileSpreadsheet size={18} color="var(--accent-primary)" />
+              <FileSpreadsheet size={18} color="var(--violet-400)" />
               Invoice Settlement &amp; Overdue Aging
             </h3>
             <p className="card-subtitle">
@@ -718,7 +754,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                           <td className="num tabular-nums">{b.overdueCount}</td>
                           <td
                             className="num tabular-nums"
-                            style={hasOverdue ? { color: 'var(--red-700)', fontWeight: 600 } : undefined}
+                            style={hasOverdue ? { color: 'var(--rose-300)', fontWeight: 600 } : undefined}
                           >
                             {formatMoneyDisplay(b.overdueOutstanding, summaryCurrency)}
                           </td>
@@ -809,7 +845,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                         left: 10,
                         top: '50%',
                         transform: 'translateY(-50%)',
-                        color: 'var(--slate-400)',
+                        color: 'var(--text-muted)',
                         pointerEvents: 'none',
                       }}
                     />
@@ -889,7 +925,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                               : '';
                           return (
                             <tr key={inv.id} className={rowClass}>
-                              <td className="mono" style={{ fontWeight: 600 }}>
+                              <td className="mono" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                                 {inv.reference}
                               </td>
                               <td>
@@ -910,9 +946,9 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                                       Status Mismatch
                                     </Badge>
                                   )}
-                                  {inv.overdue && <Badge tone="red">Overdue</Badge>}
+                                  {inv.overdue && <Badge tone="red">OVERDUE</Badge>}
                                   {!inv.statusMismatch && !inv.overdue && (
-                                    <span style={{ color: 'var(--slate-400)' }}>—</span>
+                                    <span style={{ color: 'var(--text-muted)' }}>—</span>
                                   )}
                                 </div>
                               </td>
@@ -960,7 +996,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
         <div className="card-header" style={{ marginBottom: 0 }}>
           <div>
             <h3 className="card-title">
-              <Receipt size={18} color="var(--teal-600)" />
+              <Receipt size={18} color="var(--mint-400)" />
               Recorded Transactions Ledger
             </h3>
             <p className="card-subtitle">
@@ -1105,7 +1141,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                       left: 10,
                       top: '50%',
                       transform: 'translateY(-50%)',
-                      color: 'var(--slate-400)',
+                      color: 'var(--text-muted)',
                       pointerEvents: 'none',
                     }}
                   />
@@ -1201,12 +1237,12 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                     <tbody>
                       {pagedTransactions.map((tx) => (
                         <tr key={tx.id}>
-                          <td className="mono tabular-nums">{tx.id}</td>
+                          <td className="mono tabular-nums" style={{ color: 'var(--text-muted)' }}>{tx.id}</td>
                           <td className="tabular-nums">{tx.bookedDate}</td>
                           <td>
                             <Badge tone={directionTone(tx.direction)}>{tx.direction}</Badge>
                           </td>
-                          <td className="mono" style={{ fontSize: 12.5 }}>
+                          <td className="mono" style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
                             {tx.transactionType}
                           </td>
                           <td>
@@ -1216,10 +1252,16 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                               <Badge tone="neutral">Unlinked</Badge>
                             )}
                           </td>
-                          <td className="num tabular-nums" style={{ fontWeight: 600 }}>
+                          <td
+                            className="num tabular-nums"
+                            style={{
+                              fontWeight: 600,
+                              color: tx.direction === 'INFLOW' ? 'var(--mint-400)' : 'var(--text-primary)',
+                            }}
+                          >
                             {formatMoneyDisplay(tx.amount, tx.currency || ledgerCurrency)}
                           </td>
-                          <td>{tx.description || '—'}</td>
+                          <td style={{ color: 'var(--text-secondary)' }}>{tx.description || '—'}</td>
                         </tr>
                       ))}
                     </tbody>

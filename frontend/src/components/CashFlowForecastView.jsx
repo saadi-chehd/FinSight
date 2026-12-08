@@ -1,11 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   Download,
+  FlaskConical,
+  GitBranch,
+  Minus,
+  PieChart,
+  Receipt,
   RefreshCw,
   Search,
+  TrendingDown,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
@@ -15,12 +23,18 @@ import {
   getCashFlow,
   getEnsembleWeightRows,
   getForecast,
+  getTransactions,
 } from '../api/finsightApi';
 import {
   compareMoneyStrings,
   exportCsv,
+  formatCentsToRaw,
   formatMoneyDisplay,
+  isSyntheticSme,
+  parseMoneyToCents,
+  subtractMoneyStrings,
   sumMoneyStrings,
+  validateMoneyInput,
 } from '../utils/money';
 import { CashFlowChart } from './CashFlowChart';
 import {
@@ -33,6 +47,14 @@ import {
 
 const QUICK_HORIZONS = ['7,30', '7,14,30', '7,30,60'];
 const PAGE_SIZE = 25;
+const DONUT_COLORS = ['#8B5CF6', '#2DD4BF', '#F59E0B', '#EC4899', '#6366F1'];
+
+const CURRENCY_SYMBOLS = {
+  USD: '$',
+  EUR: '€',
+  GBP: '£',
+  TRY: '₺',
+};
 
 function validateHorizonsInput(raw) {
   const trimmed = String(raw ?? '').trim();
@@ -78,11 +100,447 @@ function validateHorizonsInput(raw) {
   return { valid: true, normalized: parsed.join(','), error: null };
 }
 
-export function CashFlowForecastView({ sme, params }) {
+/**
+ * Splits an exact 2-decimal monetary string into grouped main amount and muted cents
+ * purely via validateMoneyInput string parsing (zero floating-point conversion).
+ */
+function splitMoneyParts(amountStr, currency = 'USD') {
+  if (amountStr === null || amountStr === undefined || amountStr === '') {
+    return { main: '—', cents: '' };
+  }
+  const check = validateMoneyInput(amountStr, { allowNegative: true, allowZero: true });
+  if (!check.valid) {
+    return { main: String(amountStr), cents: '' };
+  }
+  const normalized = check.normalized;
+  const isNegative = normalized.startsWith('-');
+  const unsigned = isNegative ? normalized.slice(1) : normalized;
+  const [whole, frac] = unsigned.split('.');
+  const groupedWhole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const symbol = CURRENCY_SYMBOLS[currency] || `${currency} `;
+  const signPrefix = isNegative ? '-' : '';
+  return {
+    main: `${signPrefix}${symbol}${groupedWhole}`,
+    cents: `.${frac}`,
+  };
+}
+
+/**
+ * Formats a recorded transaction amount with explicit + for INFLOW or - for OUTFLOW
+ * without floating-point arithmetic.
+ */
+function formatTxSignedAmount(amount, direction, currency = 'USD') {
+  const check = validateMoneyInput(amount, { allowNegative: true, allowZero: true });
+  if (!check.valid) {
+    return String(amount ?? '—');
+  }
+  const unsigned = check.normalized.startsWith('-') ? check.normalized.slice(1) : check.normalized;
+  const formatted = formatMoneyDisplay(unsigned, currency);
+  if (unsigned === '0.00') {
+    return formatted;
+  }
+  return direction === 'INFLOW' ? `+${formatted}` : `-${formatted}`;
+}
+
+function buildSmoothSvgPath(pts, minY, maxY) {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  if (pts.length === 2) {
+    return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} L ${pts[1].x.toFixed(2)} ${pts[1].y.toFixed(2)}`;
+  }
+  const clampY = (y) => Math.max(minY, Math.min(maxY, y));
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+  return d;
+}
+
+function HeroTrajectorySparkline({ days = [], forecast = null, warningThreshold = '0.00' }) {
+  const uid = useId();
+  const gradId = `hero-spark-grad-${uid}`;
+
+  const model = useMemo(() => {
+    if (!Array.isArray(days) || days.length === 0) return null;
+
+    const WIDTH = 540;
+    const HEIGHT = 152;
+    const PAD = { top: 14, right: 12, bottom: 10, left: 6 };
+    const plotW = WIDTH - PAD.left - PAD.right;
+    const plotH = HEIGHT - PAD.top - PAD.bottom;
+
+    // Downsample long histories while preserving start, origin, and end points
+    const originDate = forecast?.originDate || days[days.length - 1].date;
+    let originIdx = days.findIndex((d) => d.date === originDate);
+    if (originIdx < 0) originIdx = days.length - 1;
+
+    let sampled = days;
+    if (days.length > 72) {
+      const step = Math.ceil(days.length / 64);
+      const picked = new Set([0, originIdx, days.length - 1]);
+      for (let i = 0; i < days.length; i += step) {
+        picked.add(i);
+      }
+      sampled = Array.from(picked)
+        .sort((a, b) => a - b)
+        .map((idx) => days[idx]);
+    }
+
+    const histNodes = sampled.map((d) => ({
+      date: d.date,
+      ms: Date.parse(`${d.date}T00:00:00Z`),
+      val: Number(parseMoneyToCents(d.closingBalance)) / 100,
+    }));
+
+    const sortedFc = Array.isArray(forecast?.forecasts)
+      ? [...forecast.forecasts].sort((a, b) => a.horizonDays - b.horizonDays)
+      : [];
+
+    const fcNodes = sortedFc.map((f) => ({
+      date: f.targetDate,
+      ms: Date.parse(`${f.targetDate}T00:00:00Z`),
+      val: Number(parseMoneyToCents(f.predictedClosingBalance)) / 100,
+      low80: f.interval80?.lower ? Number(parseMoneyToCents(f.interval80.lower)) / 100 : null,
+      high80: f.interval80?.upper ? Number(parseMoneyToCents(f.interval80.upper)) / 100 : null,
+    }));
+
+    let minMs = histNodes[0].ms;
+    let maxMs =
+      fcNodes.length > 0
+        ? Math.max(histNodes[histNodes.length - 1].ms, fcNodes[fcNodes.length - 1].ms)
+        : histNodes[histNodes.length - 1].ms;
+    if (maxMs <= minMs) {
+      minMs -= 86400000;
+      maxMs += 86400000;
+    }
+
+    let minVal = histNodes[0].val;
+    let maxVal = histNodes[0].val;
+    for (const p of histNodes) {
+      if (p.val < minVal) minVal = p.val;
+      if (p.val > maxVal) maxVal = p.val;
+    }
+    for (const f of fcNodes) {
+      if (f.val < minVal) minVal = f.val;
+      if (f.val > maxVal) maxVal = f.val;
+      if (f.low80 !== null && f.low80 < minVal) minVal = f.low80;
+      if (f.high80 !== null && f.high80 > maxVal) maxVal = f.high80;
+    }
+
+    const span = maxVal - minVal;
+    const padVal = span > 0 ? span * 0.16 : Math.max(Math.abs(maxVal) * 0.12, 50);
+    const yMin = minVal - padVal;
+    const yMax = maxVal + padVal;
+
+    const xScale = (ms) => PAD.left + ((ms - minMs) / (maxMs - minMs)) * plotW;
+    const yScale = (val) => PAD.top + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
+
+    const plottedHist = histNodes.map((p) => ({
+      ...p,
+      x: xScale(p.ms),
+      y: yScale(p.val),
+    }));
+
+    const originNode =
+      plottedHist.find((p) => p.date === originDate) || plottedHist[plottedHist.length - 1];
+
+    const plottedFc = fcNodes.map((f) => ({
+      ...f,
+      x: xScale(f.ms),
+      y: yScale(f.val),
+      yLow80: f.low80 !== null ? yScale(f.low80) : yScale(f.val),
+      yHigh80: f.high80 !== null ? yScale(f.high80) : yScale(f.val),
+    }));
+
+    const histPath = buildSmoothSvgPath(plottedHist, PAD.top, PAD.top + plotH);
+    const bottomY = PAD.top + plotH;
+    const areaPath =
+      plottedHist.length > 1
+        ? `${histPath} L ${plottedHist[plottedHist.length - 1].x.toFixed(2)} ${bottomY.toFixed(2)} L ${plottedHist[0].x.toFixed(2)} ${bottomY.toFixed(2)} Z`
+        : '';
+
+    let fcPath = '';
+    let fcBandPoints = '';
+    if (plottedFc.length > 0) {
+      const anchor = { x: originNode.x, y: originNode.y };
+      fcPath = [anchor, ...plottedFc]
+        .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
+        .join(' ');
+      const upper = [anchor, ...plottedFc.map((p) => ({ x: p.x, y: p.yHigh80 }))];
+      const lower = [...plottedFc.map((p) => ({ x: p.x, y: p.yLow80 })).reverse(), anchor];
+      fcBandPoints = [...upper, ...lower].map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+    }
+
+    const thresholdVal = Number(parseMoneyToCents(warningThreshold || '0.00')) / 100;
+    const thresholdVisible = thresholdVal >= yMin && thresholdVal <= yMax;
+    const thresholdY = thresholdVisible ? yScale(thresholdVal) : null;
+
+    return {
+      WIDTH,
+      HEIGHT,
+      PAD,
+      plottedHist,
+      plottedFc,
+      originNode,
+      histPath,
+      areaPath,
+      fcPath,
+      fcBandPoints,
+      thresholdY,
+    };
+  }, [days, forecast, warningThreshold]);
+
+  if (!model) return null;
+
+  return (
+    <div className="hero-sparkline-wrap">
+      <svg
+        viewBox={`0 0 ${model.WIDTH} ${model.HEIGHT}`}
+        style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}
+        role="img"
+        aria-label="Closing balance trajectory sparkline"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#2DD4BF" stopOpacity="0.34" />
+            <stop offset="75%" stopColor="#2DD4BF" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#2DD4BF" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {model.thresholdY !== null && (
+          <line
+            x1={model.PAD.left}
+            x2={model.WIDTH - model.PAD.right}
+            y1={model.thresholdY}
+            y2={model.thresholdY}
+            stroke="#F59E0B"
+            strokeOpacity="0.55"
+            strokeWidth="1.25"
+            strokeDasharray="4 4"
+          />
+        )}
+
+        {model.fcBandPoints && (
+          <polygon points={model.fcBandPoints} fill="rgba(139, 92, 246, 0.20)" />
+        )}
+
+        {model.areaPath && <path d={model.areaPath} fill={`url(#${gradId})`} />}
+
+        {model.plottedHist.length > 1 && (
+          <>
+            <path
+              d={model.histPath}
+              fill="none"
+              stroke="rgba(45, 212, 191, 0.28)"
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={model.histPath}
+              fill="none"
+              stroke="#2DD4BF"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        )}
+
+        {model.fcPath && (
+          <path
+            d={model.fcPath}
+            fill="none"
+            stroke="#8B5CF6"
+            strokeWidth="2"
+            strokeDasharray="5 4"
+            strokeLinecap="round"
+          />
+        )}
+
+        {model.plottedFc.map((fp) => (
+          <circle
+            key={fp.date}
+            cx={fp.x}
+            cy={fp.y}
+            r="3.2"
+            fill="#8B5CF6"
+            stroke="#ffffff"
+            strokeWidth="1.3"
+          />
+        ))}
+
+        {/* Glowing white-ringed mint node at originDate */}
+        <circle
+          cx={model.originNode.x}
+          cy={model.originNode.y}
+          r="9"
+          fill="rgba(45, 212, 191, 0.26)"
+        />
+        <circle
+          cx={model.originNode.x}
+          cy={model.originNode.y}
+          r="4.6"
+          fill="#2DD4BF"
+          stroke="#ffffff"
+          strokeWidth="2.2"
+        />
+      </svg>
+    </div>
+  );
+}
+
+function computeOutflowMix(txList) {
+  const byType = new Map();
+  let outflowCount = 0;
+
+  for (const tx of txList) {
+    if (!tx || tx.direction !== 'OUTFLOW') continue;
+    let cents;
+    try {
+      cents = parseMoneyToCents(tx.amount);
+    } catch {
+      continue;
+    }
+    if (cents < 0n) cents = -cents;
+    if (cents === 0n) continue;
+    outflowCount += 1;
+    const category = tx.transactionType || 'UNCATEGORIZED';
+    byType.set(category, (byType.get(category) || 0n) + cents);
+  }
+
+  const entries = Array.from(byType.entries())
+    .map(([type, cents]) => ({ type, cents }))
+    .sort((a, b) => {
+      if (b.cents > a.cents) return 1;
+      if (b.cents < a.cents) return -1;
+      return a.type.localeCompare(b.type);
+    });
+
+  if (entries.length === 0) {
+    return { slices: [], totalRaw: '0.00', outflowCount: 0 };
+  }
+
+  let grouped = entries;
+  if (entries.length > 4) {
+    const top4 = entries.slice(0, 4);
+    let otherCents = 0n;
+    for (let i = 4; i < entries.length; i += 1) {
+      otherCents += entries[i].cents;
+    }
+    grouped = [...top4, { type: 'Other', cents: otherCents }];
+  }
+
+  const totalRaw = sumMoneyStrings(grouped.map((g) => formatCentsToRaw(g.cents)));
+  const totalCents = parseMoneyToCents(totalRaw);
+  if (totalCents <= 0n) {
+    return { slices: [], totalRaw: '0.00', outflowCount: 0 };
+  }
+
+  const slices = grouped.map((g, idx) => {
+    const tenths = Number((g.cents * 1000n + totalCents / 2n) / totalCents) / 10;
+    const pctText = `${tenths % 1 === 0 ? tenths.toFixed(0) : tenths.toFixed(1)}%`;
+    const frac = Number((g.cents * 10000n) / totalCents) / 10000;
+    return {
+      type: g.type,
+      cents: g.cents,
+      raw: formatCentsToRaw(g.cents),
+      frac,
+      pctText,
+      color: DONUT_COLORS[idx % DONUT_COLORS.length],
+    };
+  });
+
+  return { slices, totalRaw, outflowCount };
+}
+
+function OutflowDonutChart({ slices, totalFormatted }) {
+  const size = 156;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 56;
+  const strokeWidth = 16;
+  const circumference = 2 * Math.PI * r;
+  const useRoundCaps = slices.length > 1 && slices.every((s) => s.frac * circumference >= 24);
+  const gap = slices.length === 1 ? 0 : useRoundCaps ? 19 : 3;
+
+  let cumulative = 0;
+  const segments = slices.map((slice) => {
+    const segLen = slice.frac * circumference;
+    const dashLen = slices.length === 1 ? circumference : Math.max(2, segLen - gap);
+    const dashArray = slices.length === 1 ? `${circumference} 0` : `${dashLen.toFixed(2)} ${circumference.toFixed(2)}`;
+    const dashOffset = -(cumulative + (slices.length > 1 ? gap / 2 : 0)) + circumference * 0.25;
+    cumulative += segLen;
+    return {
+      ...slice,
+      dashArray,
+      dashOffset,
+    };
+  });
+
+  return (
+    <div className="donut-svg-wrap">
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        role="img"
+        aria-label="Outflow Category Mix Donut Chart"
+      >
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill="none"
+          stroke="rgba(255, 255, 255, 0.06)"
+          strokeWidth={strokeWidth}
+        />
+        {segments.map((seg) => (
+          <circle
+            key={seg.type}
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="none"
+            stroke={seg.color}
+            strokeWidth={strokeWidth}
+            strokeLinecap={slices.length === 1 || useRoundCaps ? 'round' : 'butt'}
+            strokeDasharray={seg.dashArray}
+            strokeDashoffset={seg.dashOffset}
+          />
+        ))}
+      </svg>
+      <div className="donut-center">
+        <span className="donut-center-value tabular-nums">{totalFormatted}</span>
+        <span className="donut-center-label">Total Outflows</span>
+      </div>
+    </div>
+  );
+}
+
+export function CashFlowForecastView({
+  sme,
+  params,
+  onNavigateTab,
+  onApplyFs1Preset,
+  fs1Preset,
+}) {
   const [cashFlowReport, setCashFlowReport] = useState(null);
   const [cashFlowLoading, setCashFlowLoading] = useState(false);
   const [cashFlowError, setCashFlowError] = useState(null);
   const [cashFlowNonce, setCashFlowNonce] = useState(0);
+
+  const [txData, setTxData] = useState(null);
+  const [txLoading, setTxLoading] = useState(false);
 
   const [model, setModel] = useState('ensemble_ml');
   const [horizonsDraft, setHorizonsDraft] = useState('7,30');
@@ -138,6 +596,37 @@ export function CashFlowForecastView({ sme, params }) {
 
     return () => controller.abort();
   }, [smeId, openingDate, openingAmount, currency, endDate, cashFlowNonce]);
+
+  // Fetch recorded transactions independently so errors or {} mocks never break cash-flow/forecast
+  useEffect(() => {
+    if (!smeId || !openingDate || !endDate) {
+      setTxData(null);
+      setTxLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setTxLoading(true);
+
+    getTransactions(smeId, { from: openingDate, to: endDate }, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setTxData(data);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && err?.name !== 'AbortError') {
+          setTxData(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setTxLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [smeId, openingDate, endDate, cashFlowNonce]);
 
   // Fetch conditional forecast independently so 503/422 never blocks the cash-flow report
   useEffect(() => {
@@ -206,6 +695,7 @@ export function CashFlowForecastView({ sme, params }) {
 
     const totalInflows = sumMoneyStrings(days.map((d) => d.inflow));
     const totalOutflows = sumMoneyStrings(days.map((d) => d.outflow));
+    const netDelta = subtractMoneyStrings(endingClosing, openingAmountStr);
 
     let shortfallCount = 0;
     let belowBufferCount = 0;
@@ -226,6 +716,8 @@ export function CashFlowForecastView({ sme, params }) {
       minDate: minDay ? minDay.date : openingDate,
       totalInflows,
       totalOutflows,
+      netDelta,
+      netDeltaCmp: compareMoneyStrings(netDelta, '0.00'),
       dayCount: days.length,
       warningThreshold: threshold,
       totalWarnings: warnings.length,
@@ -233,6 +725,24 @@ export function CashFlowForecastView({ sme, params }) {
       belowBufferCount,
     };
   }, [cashFlowReport, openingAmount, openingDate, endDate]);
+
+  const txList = useMemo(
+    () => (Array.isArray(txData?.transactions) ? txData.transactions : []),
+    [txData],
+  );
+
+  const outflowMix = useMemo(() => computeOutflowMix(txList), [txList]);
+
+  const recentTransactions = useMemo(() => {
+    if (txList.length === 0) return [];
+    return [...txList]
+      .sort((a, b) => {
+        const dateCmp = String(b.bookedDate ?? '').localeCompare(String(a.bookedDate ?? ''));
+        if (dateCmp !== 0) return dateCmp;
+        return Number(b.id ?? 0) - Number(a.id ?? 0);
+      })
+      .slice(0, 5);
+  }, [txList]);
 
   const filteredDays = useMemo(() => {
     const days = cashFlowReport?.days || [];
@@ -324,11 +834,11 @@ export function CashFlowForecastView({ sme, params }) {
   };
 
   const reportCurrency = cashFlowReport?.opening?.currency || currency;
+  const heroParts = kpis ? splitMoneyParts(kpis.endingClosing, reportCurrency) : null;
+  const syntheticFlag = isSyntheticSme(sme);
 
   return (
     <div className="section-stack">
-      <DisclaimerBanner title="Conditional Cash-Flow Roll-Forward Notice" text={CASH_FLOW_DISCLAIMER} />
-
       {cashFlowLoading && !cashFlowReport && <LoadingSkeleton rows={6} />}
 
       {cashFlowError && (
@@ -339,10 +849,269 @@ export function CashFlowForecastView({ sme, params }) {
         />
       )}
 
-      {cashFlowReport && kpis && (
+      {cashFlowReport && kpis && heroParts && (
         <>
-          {/* KPI Strip */}
-          <section className="kpi-grid" aria-label="Cash-Flow Summary Metrics">
+          {/* TOP BENTO ROW: Hero Closing Balance & Trajectory + Quick Actions + Active SME Gradient Card */}
+          <section className="bento-row-top" aria-label="Closing Balance and Quick Actions">
+            <div className="card hero-balance-card">
+              <div>
+                <div className="hero-balance-header">
+                  <div>
+                    <p className="hero-balance-label">Closing Balance</p>
+                    <p className="hero-balance-sub">
+                      Cutoff <span className="mono">{kpis.endDate}</span> · {kpis.dayCount} day(s)
+                    </p>
+                  </div>
+
+                  <span
+                    className={`delta-pill tabular-nums ${
+                      kpis.netDeltaCmp > 0
+                        ? 'positive'
+                        : kpis.netDeltaCmp < 0
+                          ? 'negative'
+                          : 'neutral'
+                    }`}
+                  >
+                    {kpis.netDeltaCmp > 0 ? (
+                      <TrendingUp size={13} aria-hidden="true" />
+                    ) : kpis.netDeltaCmp < 0 ? (
+                      <TrendingDown size={13} aria-hidden="true" />
+                    ) : (
+                      <Minus size={13} aria-hidden="true" />
+                    )}
+                    {formatMoneyDisplay(kpis.netDelta, reportCurrency, { showSign: true })} vs opening
+                  </span>
+                </div>
+
+                <div
+                  className="hero-amount-wrap tabular-nums"
+                  aria-label={`Closing Balance ${formatMoneyDisplay(kpis.endingClosing, reportCurrency)}`}
+                >
+                  <span className="hero-amount">{heroParts.main}</span>
+                  {heroParts.cents && <span className="hero-cents">{heroParts.cents}</span>}
+                </div>
+              </div>
+
+              <HeroTrajectorySparkline
+                days={cashFlowReport.days}
+                forecast={forecast}
+                warningThreshold={kpis.warningThreshold}
+              />
+            </div>
+
+            <div className="bento-right-stack">
+              <div className="quick-actions-grid no-print" role="region" aria-label="Quick Actions">
+                <button
+                  type="button"
+                  className="quick-action-tile"
+                  onClick={() => onApplyFs1Preset?.()}
+                  disabled={!onApplyFs1Preset}
+                  title={
+                    fs1Preset
+                      ? `Apply ${fs1Preset.key} (${fs1Preset.openingAmount})`
+                      : 'FS1 Synthetic Preset unavailable for this SME'
+                  }
+                >
+                  <span className="quick-action-orb orb-violet" aria-hidden="true">
+                    <FlaskConical size={17} />
+                  </span>
+                  <span className="quick-action-label">FS1 Preset</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="quick-action-tile"
+                  onClick={() => {
+                    setForecastNonce((n) => n + 1);
+                    setCashFlowNonce((n) => n + 1);
+                  }}
+                >
+                  <span className="quick-action-orb orb-mint" aria-hidden="true">
+                    <RefreshCw size={17} />
+                  </span>
+                  <span className="quick-action-label">Refresh Forecast</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="quick-action-tile"
+                  onClick={() => onNavigateTab?.('scenarios')}
+                >
+                  <span className="quick-action-orb orb-amber" aria-hidden="true">
+                    <GitBranch size={17} />
+                  </span>
+                  <span className="quick-action-label">Open Scenarios</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="quick-action-tile"
+                  onClick={handleExportCsv}
+                  disabled={filteredDays.length === 0}
+                >
+                  <span className="quick-action-orb orb-pink" aria-hidden="true">
+                    <Download size={17} />
+                  </span>
+                  <span className="quick-action-label">Export CSV</span>
+                </button>
+              </div>
+
+              <div className="sme-gradient-card" aria-label="Active SME Context">
+                <div className="sme-gradient-top">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="sme-gradient-caption mono" style={{ marginBottom: 4 }}>
+                      #{sme.id}
+                    </div>
+                    <h3 className="sme-gradient-name">{sme.name}</h3>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <span className="sme-gradient-pill">{sme.currency || reportCurrency}</span>
+                    {syntheticFlag && <span className="sme-gradient-pill">SYNTHETIC</span>}
+                  </div>
+                </div>
+
+                <div className="sme-gradient-meta">
+                  <div>
+                    <div className="sme-gradient-caption">Explicit Opening Balance</div>
+                    <div className="sme-gradient-opening tabular-nums">
+                      {formatMoneyDisplay(kpis.openingAmount, reportCurrency)}
+                    </div>
+                  </div>
+
+                  <div className="sme-gradient-caption mono" style={{ textAlign: 'right' }}>
+                    {kpis.openingDate} → {kpis.endDate}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* SECOND BENTO ROW: Outflow Category Mix Donut + Recent Recorded Transactions */}
+          <section className="bento-row-mid" aria-label="Outflow Mix and Recent Transactions">
+            <div className="card donut-card">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <div>
+                  <h3 className="card-title">
+                    <PieChart size={16} color="#8B5CF6" aria-hidden="true" />
+                    Outflow Category Mix
+                  </h3>
+                  <p className="card-subtitle">
+                    {outflowMix.outflowCount > 0
+                      ? `${outflowMix.outflowCount} recorded outflow(s) grouped by type`
+                      : 'Disbursement breakdown by transaction type'}
+                  </p>
+                </div>
+              </div>
+
+              {txLoading && txData === null ? (
+                <div className="skeleton" style={{ height: 156 }} aria-busy="true" />
+              ) : outflowMix.slices.length === 0 ? (
+                <div className="empty-state" style={{ padding: '26px 16px' }}>
+                  <PieChart size={24} strokeWidth={1.6} aria-hidden="true" />
+                  <p style={{ marginTop: 8 }}>No outflows recorded in this window</p>
+                </div>
+              ) : (
+                <div className="donut-layout">
+                  <OutflowDonutChart
+                    slices={outflowMix.slices}
+                    totalFormatted={formatMoneyDisplay(outflowMix.totalRaw, reportCurrency)}
+                  />
+                  <div className="donut-legend" aria-label="Outflow category breakdown">
+                    {outflowMix.slices.map((slice) => (
+                      <div key={slice.type} className="donut-legend-row">
+                        <div className="donut-legend-left">
+                          <span
+                            className="donut-dot"
+                            style={{ background: slice.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="donut-label" title={slice.type}>
+                            {slice.type}
+                          </span>
+                        </div>
+                        <span className="donut-pct tabular-nums">{slice.pctText}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="card recent-tx-card">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <div>
+                  <h3 className="card-title">
+                    <Receipt size={16} color="#2DD4BF" aria-hidden="true" />
+                    Recent Transactions
+                  </h3>
+                  <p className="card-subtitle">
+                    Latest recorded ledger movements in active window
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="link-mint-btn no-print"
+                  onClick={() => onNavigateTab?.('invoices')}
+                >
+                  See all
+                </button>
+              </div>
+
+              {txLoading && txData === null ? (
+                <div className="section-stack" style={{ gap: 8 }} aria-busy="true">
+                  <div className="skeleton" style={{ height: 48 }} />
+                  <div className="skeleton" style={{ height: 48 }} />
+                  <div className="skeleton" style={{ height: 48 }} />
+                </div>
+              ) : recentTransactions.length === 0 ? (
+                <div className="empty-state" style={{ padding: '26px 16px' }}>
+                  <Receipt size={24} strokeWidth={1.6} aria-hidden="true" />
+                  <p style={{ marginTop: 8 }}>No recorded transactions in this window</p>
+                </div>
+              ) : (
+                <div className="recent-tx-list">
+                  {recentTransactions.map((tx, idx) => {
+                    const isInflow = tx.direction === 'INFLOW';
+                    const txCurrency = tx.currency || reportCurrency;
+                    const rowKey = tx.id ?? `${tx.bookedDate}-${tx.transactionType}-${idx}`;
+                    return (
+                      <div key={rowKey} className="recent-tx-row">
+                        <div className="recent-tx-left">
+                          <span
+                            className={`tx-icon-box ${isInflow ? 'inflow' : 'outflow'}`}
+                            aria-hidden="true"
+                          >
+                            {isInflow ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+                          </span>
+                          <div className="tx-meta">
+                            <span className="tx-title">
+                              {tx.description || tx.transactionType || 'Recorded Transaction'}
+                            </span>
+                            <span className="tx-sub">
+                              <span className="mono">{tx.bookedDate}</span> · {tx.transactionType || tx.direction}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`tabular-nums ${
+                            isInflow ? 'tx-amount-inflow' : 'tx-amount-outflow'
+                          }`}
+                        >
+                          {formatTxSignedAmount(tx.amount, tx.direction, txCurrency)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <DisclaimerBanner title="Conditional Cash-Flow Roll-Forward Notice" text={CASH_FLOW_DISCLAIMER} />
+
+          {/* Compact Analytical KPI Strip (balanced 3x2 grid) */}
+          <section className="kpi-grid-6" aria-label="Cash-Flow Summary Metrics">
             <div className="kpi-card">
               <span className="kpi-label">Opening Cash</span>
               <span className="kpi-value tabular-nums">
@@ -447,7 +1216,7 @@ export function CashFlowForecastView({ sme, params }) {
         <div className="card-header" style={{ marginBottom: 0 }}>
           <div>
             <h3 className="card-title">
-              <TrendingUp size={17} color="var(--accent-primary)" />
+              <TrendingUp size={17} color="#8B5CF6" />
               Conditional Forecast Controls &amp; Diagnostics
             </h3>
             <p className="card-subtitle">
@@ -461,7 +1230,7 @@ export function CashFlowForecastView({ sme, params }) {
             disabled={forecastLoading}
           >
             <RefreshCw size={13} />
-            {forecastLoading ? 'Running Forecast…' : 'Refresh Forecast'}
+            {forecastLoading ? 'Running Forecast…' : 'Re-run Forecast'}
           </button>
         </div>
 
@@ -582,10 +1351,10 @@ export function CashFlowForecastView({ sme, params }) {
               <div
                 className="banner"
                 style={{
-                  background: 'var(--surface-muted)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--navy-800)',
-                  padding: '10px 14px',
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  borderColor: 'rgba(255, 255, 255, 0.12)',
+                  color: 'var(--text-primary)',
+                  padding: '12px 16px',
                 }}
                 aria-label="Ensemble Horizon Weights"
               >
@@ -670,7 +1439,7 @@ export function CashFlowForecastView({ sme, params }) {
               disabled={filteredDays.length === 0}
             >
               <Download size={14} />
-              Export CSV ({filteredDays.length})
+              Download Ledger CSV ({filteredDays.length})
             </button>
           </div>
 
@@ -687,7 +1456,7 @@ export function CashFlowForecastView({ sme, params }) {
                     left: 10,
                     top: '50%',
                     transform: 'translateY(-50%)',
-                    color: 'var(--slate-400)',
+                    color: 'var(--text-muted)',
                     pointerEvents: 'none',
                   }}
                 />
@@ -769,9 +1538,9 @@ export function CashFlowForecastView({ sme, params }) {
                             style={{
                               color:
                                 netCmp > 0
-                                  ? 'var(--green-700)'
+                                  ? 'var(--mint-300)'
                                   : netCmp < 0
-                                    ? 'var(--red-700)'
+                                    ? 'var(--rose-300)'
                                     : undefined,
                             }}
                           >
@@ -781,7 +1550,7 @@ export function CashFlowForecastView({ sme, params }) {
                             className="num tabular-nums"
                             style={{
                               fontWeight: 600,
-                              color: closingCmp < 0 ? 'var(--red-700)' : undefined,
+                              color: closingCmp < 0 ? 'var(--rose-300)' : undefined,
                             }}
                           >
                             {formatMoneyDisplay(day.closingBalance, reportCurrency)}
@@ -790,7 +1559,7 @@ export function CashFlowForecastView({ sme, params }) {
                             {warning ? (
                               <div className="toolbar-inline" style={{ gap: 6 }}>
                                 <Badge tone={isShortfall ? 'red' : 'amber'}>{warning.kind}</Badge>
-                                <span className="tabular-nums" style={{ fontSize: 12, color: 'var(--slate-600)' }}>
+                                <span className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                                   Gap: {formatMoneyDisplay(warning.gapToThreshold, reportCurrency)}
                                 </span>
                               </div>

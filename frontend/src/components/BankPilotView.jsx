@@ -284,6 +284,36 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
     [selectedModel],
   );
 
+  const portfolioStats = useMemo(() => {
+    let syntheticCount = 0;
+    let analyzedCount = 0;
+    let totalWarnings = 0;
+    let totalShortfalls = 0;
+    let totalBuffers = 0;
+
+    for (const sme of smes) {
+      if (isSyntheticSme(sme)) syntheticCount += 1;
+      const analysis = analysisBySme[sme.id];
+      if (analysis) {
+        analyzedCount += 1;
+        const ind = computeRowIndicators(analysis);
+        totalWarnings += ind?.warningsCount || 0;
+        totalShortfalls += ind?.shortfallCount || 0;
+        totalBuffers += ind?.bufferCount || 0;
+      }
+    }
+
+    return {
+      totalSmes: smes.length,
+      syntheticCount,
+      standardCount: smes.length - syntheticCount,
+      analyzedCount,
+      totalWarnings,
+      totalShortfalls,
+      totalBuffers,
+    };
+  }, [smes, analysisBySme]);
+
   const hasFs1Presets = useMemo(
     () => smes.some((sme) => Boolean(getFs1PresetForSme(sme))),
     [smes],
@@ -545,6 +575,61 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
         <ApiErrorAlert error={smesError} title="Unable to load SME registry" />
       )}
 
+      {smes.length > 0 && (
+        <div className="kpi-grid" aria-label="Portfolio Review Summary">
+          <div className="kpi-card">
+            <span className="kpi-label">Portfolio Entities</span>
+            <span className="kpi-value tabular-nums">{portfolioStats.totalSmes}</span>
+            <span className="kpi-meta">
+              {portfolioStats.syntheticCount} FS1 synthetic · {portfolioStats.standardCount} standard
+            </span>
+          </div>
+          <div className="kpi-card">
+            <span className="kpi-label">Analyzed in Session</span>
+            <span className="kpi-value tabular-nums">
+              {portfolioStats.analyzedCount} / {portfolioStats.totalSmes}
+            </span>
+            <span className="kpi-meta">
+              {portfolioStats.analyzedCount === 0
+                ? 'Explicit opening inputs required'
+                : 'Audited cash-flow & invoice roll-up'}
+            </span>
+          </div>
+          <div className="kpi-card">
+            <span className="kpi-label">Active Model</span>
+            <span className="kpi-value" style={{ fontSize: 16 }}>
+              {selectedModelMeta.shortLabel}
+            </span>
+            <span className="kpi-meta">
+              {selectedModelMeta.invoiceAware
+                ? `${selectedModelMeta.version} · Uses open invoices`
+                : `${selectedModelMeta.version} · Cash-only`}
+            </span>
+          </div>
+          <div className="kpi-card">
+            <span className="kpi-label">Liquidity Warnings</span>
+            <span
+              className={`kpi-value tabular-nums ${
+                portfolioStats.totalShortfalls > 0
+                  ? 'negative'
+                  : portfolioStats.totalWarnings > 0
+                    ? 'warning'
+                    : portfolioStats.analyzedCount > 0
+                      ? 'positive'
+                      : ''
+              }`}
+            >
+              {portfolioStats.analyzedCount > 0 ? portfolioStats.totalWarnings : '—'}
+            </span>
+            <span className="kpi-meta">
+              {portfolioStats.analyzedCount > 0
+                ? `${portfolioStats.totalShortfalls} shortfall · ${portfolioStats.totalBuffers} buffer`
+                : 'Run Analyze Portfolio to inspect'}
+            </span>
+          </div>
+        </div>
+      )}
+
       {smesLoading && smes.length === 0 ? (
         <LoadingSkeleton rows={5} />
       ) : smes.length === 0 ? (
@@ -558,7 +643,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <Building2 size={17} color="var(--teal-700)" />
+                <Building2 size={17} color="var(--mint-400)" />
                 Multi-SME Portfolio Comparison
               </h2>
               <p className="card-subtitle">
@@ -663,10 +748,12 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                       }}
                     >
                       <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <span style={{ fontWeight: 700, color: 'var(--navy-900)' }}>{sme.name}</span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <span className="kpi-value" style={{ fontSize: 13.5 }}>
+                            {sme.name}
+                          </span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span className="mono" style={{ fontSize: 11.5, color: 'var(--slate-500)' }}>
+                            <span className="kpi-meta mono" style={{ fontSize: 11.5 }}>
                               #{sme.id}
                             </span>
                             <Badge tone="indigo">{sme.currency}</Badge>
@@ -722,15 +809,15 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
 
                       <td className="num tabular-nums">
                         {isRowLoading ? (
-                          <span className="field-hint">Loading…</span>
+                          <span className="kpi-meta">Loading…</span>
                         ) : analysis?.cashFlowError ? (
                           <Badge tone="red">CF Error</Badge>
                         ) : indicators?.endingCash != null ? (
                           <div>
-                            <div style={{ fontWeight: 700 }}>
+                            <div className="kpi-value" style={{ fontSize: 13.5 }}>
                               {formatMoneyDisplay(indicators.endingCash, sme.currency)}
                             </div>
-                            <div className="field-hint">{indicators.endingCashDate}</div>
+                            <div className="kpi-meta">{indicators.endingCashDate}</div>
                           </div>
                         ) : (
                           '—'
@@ -742,10 +829,10 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                           '…'
                         ) : indicators?.minCash ? (
                           <div>
-                            <div style={{ fontWeight: 600 }}>
+                            <div className="kpi-value" style={{ fontSize: 13.5, fontWeight: 600 }}>
                               {formatMoneyDisplay(indicators.minCash.amount, sme.currency)}
                             </div>
-                            <div className="field-hint">{indicators.minCash.date}</div>
+                            <div className="kpi-meta">{indicators.minCash.date}</div>
                           </div>
                         ) : (
                           '—'
@@ -779,10 +866,10 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                           <Badge tone="red">Inv Error</Badge>
                         ) : indicators?.overdueReceivables ? (
                           <div>
-                            <div style={{ fontWeight: 600 }}>
+                            <div className="kpi-value" style={{ fontSize: 13.5, fontWeight: 600 }}>
                               {formatMoneyDisplay(indicators.overdueReceivables.amount, sme.currency)}
                             </div>
-                            <div className="field-hint">
+                            <div className="kpi-meta">
                               {indicators.overdueReceivables.count} overdue
                             </div>
                           </div>
@@ -798,10 +885,10 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                           <Badge tone="red">Inv Error</Badge>
                         ) : indicators?.overduePayables ? (
                           <div>
-                            <div style={{ fontWeight: 600 }}>
+                            <div className="kpi-value" style={{ fontSize: 13.5, fontWeight: 600 }}>
                               {formatMoneyDisplay(indicators.overduePayables.amount, sme.currency)}
                             </div>
-                            <div className="field-hint">
+                            <div className="kpi-meta">
                               {indicators.overduePayables.count} overdue
                             </div>
                           </div>
@@ -824,11 +911,11 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
 
                       <td className="tabular-nums">
                         {isRowLoading ? (
-                          <span className="field-hint">Forecasting…</span>
+                          <span className="kpi-meta">Forecasting…</span>
                         ) : analysis?.forecastError ? (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                             <Badge tone="amber">Forecast unavailable</Badge>
-                            <span className="field-hint">
+                            <span className="kpi-meta">
                               {analysis.forecastError.status
                                 ? `HTTP ${analysis.forecastError.status}`
                                 : 'Unavailable'}
@@ -849,12 +936,12 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                                 {analysis.forecast.model.usesOpenInvoices && (
                                   <Badge tone="teal">Invoice-Aware ML</Badge>
                                 )}
-                                <span className="field-hint mono">
+                                <span className="kpi-meta mono">
                                   {analysis.forecast.model.name} (
                                   {analysis.forecast.model.version || 'CM1'})
                                 </span>
                                 {analysis.forecast.model.openInvoiceCount != null && (
-                                  <span className="field-hint">
+                                  <span className="kpi-meta">
                                     · {analysis.forecast.model.openInvoiceCount} open inv.
                                   </span>
                                 )}
@@ -867,7 +954,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                                   indicators.forecast7d.predictedClosingBalance,
                                   sme.currency,
                                 )}{' '}
-                                <span className="field-hint">
+                                <span className="kpi-meta">
                                   (95% L:{' '}
                                   {formatMoneyDisplay(
                                     indicators.forecast7d.interval95?.lower,
@@ -884,7 +971,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                                   indicators.forecast30d.predictedClosingBalance,
                                   sme.currency,
                                 )}{' '}
-                                <span className="field-hint">
+                                <span className="kpi-meta">
                                   (95% L:{' '}
                                   {formatMoneyDisplay(
                                     indicators.forecast30d.interval95?.lower,
@@ -933,7 +1020,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
           <div className="card-header" style={{ marginBottom: 0 }}>
             <div>
               <h2 className="card-title">
-                <FileText size={17} color="var(--teal-700)" />
+                <FileText size={17} color="var(--mint-400)" />
                 Human-Governed Review Dossier — {dossierSme.name}
               </h2>
               <p className="card-subtitle">
@@ -1000,6 +1087,71 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
               error={dossierAnalysis.forecastError}
               title="Forecasting Service Unavailable / Rejected"
             />
+          )}
+
+          {dossierIndicators && (
+            <div className="kpi-grid" aria-label="Dossier Audited Liquidity Snapshot">
+              <div className="kpi-card">
+                <span className="kpi-label">Ending Cash</span>
+                <span className="kpi-value tabular-nums">
+                  {dossierIndicators.endingCash != null
+                    ? formatMoneyDisplay(dossierIndicators.endingCash, dossierSme.currency)
+                    : '—'}
+                </span>
+                <span className="kpi-meta">{dossierIndicators.endingCashDate || 'Cutoff'}</span>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Minimum Cash</span>
+                <span className="kpi-value tabular-nums">
+                  {dossierIndicators.minCash
+                    ? formatMoneyDisplay(dossierIndicators.minCash.amount, dossierSme.currency)
+                    : '—'}
+                </span>
+                <span className="kpi-meta">{dossierIndicators.minCash?.date || 'Window low'}</span>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Overdue AR / AP</span>
+                <span className="kpi-value tabular-nums" style={{ fontSize: 16 }}>
+                  {dossierIndicators.overdueReceivables
+                    ? formatMoneyDisplay(
+                        dossierIndicators.overdueReceivables.amount,
+                        dossierSme.currency,
+                      )
+                    : '—'}{' '}
+                  /{' '}
+                  {dossierIndicators.overduePayables
+                    ? formatMoneyDisplay(
+                        dossierIndicators.overduePayables.amount,
+                        dossierSme.currency,
+                      )
+                    : '—'}
+                </span>
+                <span className="kpi-meta">
+                  {dossierIndicators.statusMismatchCount != null
+                    ? `${dossierIndicators.statusMismatchCount} status mismatches`
+                    : 'Invoice aging summary'}
+                </span>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">30d Conditional Forecast</span>
+                <span className="kpi-value tabular-nums" style={{ fontSize: 17 }}>
+                  {dossierIndicators.forecast30d
+                    ? formatMoneyDisplay(
+                        dossierIndicators.forecast30d.predictedClosingBalance,
+                        dossierSme.currency,
+                      )
+                    : 'Unavailable'}
+                </span>
+                <span className="kpi-meta">
+                  {dossierIndicators.forecast30d
+                    ? `95% L: ${formatMoneyDisplay(
+                        dossierIndicators.forecast30d.interval95?.lower,
+                        dossierSme.currency,
+                      )}`
+                    : 'Conformal estimate'}
+                </span>
+              </div>
+            </div>
           )}
 
           <div>
@@ -1140,7 +1292,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
           <div className="grid-2">
             <div>
               <h3 className="card-title" style={{ fontSize: 14, marginBottom: 10 }}>
-                <CheckSquare size={15} color="var(--teal-700)" />
+                <CheckSquare size={15} color="var(--mint-400)" />
                 Structured Analyst Review Checklist
               </h3>
               <div className="section-stack" style={{ gap: 8 }}>
