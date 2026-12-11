@@ -4,14 +4,13 @@ import {
   Building2,
   Landmark,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
 } from 'lucide-react';
 import { demoLogin } from '../api/finsightApi';
 import { ApiErrorAlert } from './Common';
 
 /**
- * Public Dark Glass landing page introducing FinSight and BankPilot.
+ * Public Porcelain & Institutional Cobalt/Emerald landing page introducing FinSight and BankPilot.
  */
 export function WelcomePage({ onOpenAuth, onAuthSuccess }) {
   const [demoLoading, setDemoLoading] = useState(false);
@@ -72,10 +71,6 @@ export function WelcomePage({ onOpenAuth, onAuthSuccess }) {
       <main className="welcome-main">
         <section className="welcome-hero" id="overview" aria-label="Platform Overview">
           <div className="welcome-hero-copy">
-            <span className="welcome-eyebrow">
-              <Sparkles size={13} aria-hidden="true" />
-              Deterministic Liquidity &amp; Conformal ML
-            </span>
             <h1 className="welcome-headline">See cash gaps before they happen.</h1>
             <p className="welcome-value-prop">
               FinSight pairs exact BigDecimal ledger roll-forwards with invoice-aware conformal
@@ -126,25 +121,50 @@ export function WelcomePage({ onOpenAuth, onAuthSuccess }) {
                 aria-label="Cash balance conformal forecast preview trajectory"
               >
                 <defs>
-                  <linearGradient id="welcomeBandGrad" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="rgba(139, 92, 246, 0.14)" />
-                    <stop offset="100%" stopColor="rgba(45, 212, 191, 0.24)" />
-                  </linearGradient>
-                  <linearGradient id="welcomeLineGrad" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="#a78bfa" />
-                    <stop offset="100%" stopColor="#2dd4bf" />
+                  <linearGradient id="welcomeObservedArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="rgba(29, 78, 216, 0.12)" />
+                    <stop offset="100%" stopColor="rgba(29, 78, 216, 0.0)" />
                   </linearGradient>
                 </defs>
-                <line x1="12" y1="98" x2="348" y2="98" stroke="rgba(255,255,255,0.08)" strokeDasharray="3 3" />
-                <line x1="12" y1="58" x2="348" y2="58" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                <line
+                  x1="12"
+                  y1="98"
+                  x2="348"
+                  y2="98"
+                  stroke="#e2e8f0"
+                  strokeWidth="1"
+                  strokeDasharray="3 3"
+                />
+                <line
+                  x1="12"
+                  y1="58"
+                  x2="348"
+                  y2="58"
+                  stroke="#e2e8f0"
+                  strokeWidth="1"
+                  strokeDasharray="3 3"
+                />
+                <line
+                  x1="12"
+                  y1="22"
+                  x2="348"
+                  y2="22"
+                  stroke="#e2e8f0"
+                  strokeWidth="1"
+                  strokeDasharray="3 3"
+                />
+                <polygon
+                  points="16,86 64,74 108,82 152,66 190,70 190,98 16,98"
+                  fill="url(#welcomeObservedArea)"
+                />
                 <polygon
                   points="190,62 245,42 300,26 346,16 346,74 300,78 245,82 190,78"
-                  fill="url(#welcomeBandGrad)"
+                  fill="rgba(13, 148, 136, 0.14)"
                 />
                 <polyline
                   points="16,86 64,74 108,82 152,66 190,70"
                   fill="none"
-                  stroke="#cbd5e1"
+                  stroke="#1d4ed8"
                   strokeWidth="2.4"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -152,23 +172,55 @@ export function WelcomePage({ onOpenAuth, onAuthSuccess }) {
                 <polyline
                   points="190,70 245,60 300,50 346,42"
                   fill="none"
-                  stroke="url(#welcomeLineGrad)"
-                  strokeWidth="2.8"
+                  stroke="#0d9488"
+                  strokeWidth="2.6"
                   strokeDasharray="5 4"
                   strokeLinecap="round"
                 />
-                <circle cx="190" cy="70" r="4" fill="#a78bfa" />
-                <circle cx="346" cy="42" r="4.5" fill="#2dd4bf" />
+                <circle
+                  cx="190"
+                  cy="70"
+                  r="4.5"
+                  fill="#1d4ed8"
+                  stroke="#ffffff"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx="346"
+                  cy="42"
+                  r="4.5"
+                  fill="#0d9488"
+                  stroke="#ffffff"
+                  strokeWidth="2"
+                />
               </svg>
+
+              <div className="welcome-svg-legend">
+                <div className="welcome-svg-legend-items">
+                  <span className="welcome-legend-item">
+                    <span className="welcome-legend-swatch observed" aria-hidden="true" />
+                    Observed Ledger
+                  </span>
+                  <span className="welcome-legend-item">
+                    <span className="welcome-legend-swatch forecast" aria-hidden="true" />
+                    CM2 Median
+                  </span>
+                  <span className="welcome-legend-item">
+                    <span className="welcome-legend-swatch band" aria-hidden="true" />
+                    Conformal Band
+                  </span>
+                </div>
+                <span>+30d horizon</span>
+              </div>
             </div>
 
             <div className="welcome-metrics-grid">
               <div className="welcome-metric-tile">
-                <span className="welcome-metric-value mint">-52.32%</span>
+                <span className="welcome-metric-value emerald">-52.32%</span>
                 <span className="welcome-metric-label">30-day ML error vs. naïve</span>
               </div>
               <div className="welcome-metric-tile">
-                <span className="welcome-metric-value violet">80% / 95%</span>
+                <span className="welcome-metric-value cobalt">80% / 95%</span>
                 <span className="welcome-metric-label">Split conformal intervals</span>
               </div>
               <div className="welcome-metric-tile">
@@ -184,7 +236,7 @@ export function WelcomePage({ onOpenAuth, onAuthSuccess }) {
           <div className="welcome-perspectives-grid">
             <article className="welcome-perspective-card finsight">
               <div className="welcome-perspective-head">
-                <span className="welcome-perspective-icon violet" aria-hidden="true">
+                <span className="welcome-perspective-icon cobalt" aria-hidden="true">
                   <TrendingUp size={19} />
                 </span>
                 <h3 className="welcome-perspective-title">FinSight for SME Owners</h3>
@@ -202,7 +254,7 @@ export function WelcomePage({ onOpenAuth, onAuthSuccess }) {
 
             <article className="welcome-perspective-card bankpilot">
               <div className="welcome-perspective-head">
-                <span className="welcome-perspective-icon mint" aria-hidden="true">
+                <span className="welcome-perspective-icon emerald" aria-hidden="true">
                   <Building2 size={19} />
                 </span>
                 <h3 className="welcome-perspective-title">BankPilot for Banking Analysts</h3>

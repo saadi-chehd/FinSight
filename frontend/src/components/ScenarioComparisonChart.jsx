@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { compareMoneyStrings, formatMoneyDisplay } from '../utils/money';
 
 const SVG_WIDTH = 860;
@@ -44,7 +44,6 @@ export function ScenarioComparisonChart({
   currency = 'USD',
   scenarioName = 'Scenario',
 }) {
-  const glowFilterId = useId();
   const svgRef = useRef(null);
   const [hoverIdx, setHoverIdx] = useState(null);
 
@@ -172,16 +171,6 @@ export function ScenarioComparisonChart({
           aria-label={`Baseline versus ${scenarioName} daily closing balance comparison chart`}
           onMouseMove={handlePointerMove}
         >
-          <defs>
-            <filter id={glowFilterId} x="-10%" y="-20%" width="120%" height="140%">
-              <feGaussianBlur stdDeviation="2.5" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
-
           {/* Horizontal grid lines & Y-axis labels */}
           {chartModel.yTicks.map((tick, idx) => (
             <g key={idx}>
@@ -190,7 +179,7 @@ export function ScenarioComparisonChart({
                 y1={tick.y}
                 x2={MARGIN.left + PLOT_WIDTH}
                 y2={tick.y}
-                stroke="rgba(255, 255, 255, 0.08)"
+                stroke="#E2E8F0"
                 strokeWidth="1"
               />
               <text
@@ -198,7 +187,7 @@ export function ScenarioComparisonChart({
                 y={tick.y + 4}
                 textAnchor="end"
                 fontSize="11"
-                fill="#94A3B8"
+                fill="#64748B"
                 className="tabular-nums"
               >
                 {tick.label}
@@ -212,7 +201,7 @@ export function ScenarioComparisonChart({
             y1={MARGIN.top + PLOT_HEIGHT}
             x2={MARGIN.left + PLOT_WIDTH}
             y2={MARGIN.top + PLOT_HEIGHT}
-            stroke="rgba(255, 255, 255, 0.16)"
+            stroke="#CBD5E1"
             strokeWidth="1"
           />
           {chartModel.xTickIndices.map((idx) => {
@@ -224,7 +213,7 @@ export function ScenarioComparisonChart({
                   y1={MARGIN.top + PLOT_HEIGHT}
                   x2={x}
                   y2={MARGIN.top + PLOT_HEIGHT + 5}
-                  stroke="rgba(255, 255, 255, 0.16)"
+                  stroke="#CBD5E1"
                   strokeWidth="1"
                 />
                 <text
@@ -232,7 +221,7 @@ export function ScenarioComparisonChart({
                   y={MARGIN.top + PLOT_HEIGHT + 20}
                   textAnchor="middle"
                   fontSize="11"
-                  fill="#94A3B8"
+                  fill="#64748B"
                   className="tabular-nums"
                 >
                   {days[idx].date}
@@ -247,7 +236,7 @@ export function ScenarioComparisonChart({
             y1={chartModel.thresholdY}
             x2={MARGIN.left + PLOT_WIDTH}
             y2={chartModel.thresholdY}
-            stroke="#F59E0B"
+            stroke="#D97706"
             strokeWidth="1.5"
             strokeDasharray="5 4"
           />
@@ -256,7 +245,7 @@ export function ScenarioComparisonChart({
             y={Math.max(MARGIN.top + 12, chartModel.thresholdY - 6)}
             fontSize="10.5"
             fontWeight="600"
-            fill="#FCD34D"
+            fill="#B45309"
           >
             Warning Buffer ({formatMoneyDisplay(warningThreshold, currency)})
           </text>
@@ -266,7 +255,7 @@ export function ScenarioComparisonChart({
             <>
               <polyline
                 fill="none"
-                stroke="#2DD4BF"
+                stroke="#1D4ED8"
                 strokeWidth="2"
                 strokeDasharray="6 4"
                 strokeLinejoin="round"
@@ -275,18 +264,17 @@ export function ScenarioComparisonChart({
               />
               <polyline
                 fill="none"
-                stroke="#F43F5E"
-                strokeWidth="2.5"
+                stroke="#E11D48"
+                strokeWidth="2.4"
                 strokeLinejoin="round"
                 strokeLinecap="round"
-                filter={`url(#${glowFilterId})`}
                 points={chartModel.scenarioPoints}
               />
             </>
           ) : (
             <>
-              <circle cx={chartModel.getX(0)} cy={hoverBaseY || chartModel.getY(toPlotNumber(days[0].baselineClosingBalance))} r="5" fill="#2DD4BF" />
-              <circle cx={chartModel.getX(0)} cy={hoverScenY || chartModel.getY(toPlotNumber(days[0].scenarioClosingBalance))} r="5" fill="#F43F5E" filter={`url(#${glowFilterId})`} />
+              <circle cx={chartModel.getX(0)} cy={hoverBaseY || chartModel.getY(toPlotNumber(days[0].baselineClosingBalance))} r="5" fill="#1D4ED8" />
+              <circle cx={chartModel.getX(0)} cy={hoverScenY || chartModel.getY(toPlotNumber(days[0].scenarioClosingBalance))} r="5" fill="#E11D48" />
             </>
           )}
 
@@ -298,7 +286,7 @@ export function ScenarioComparisonChart({
                 y1={MARGIN.top}
                 x2={hoverX}
                 y2={MARGIN.top + PLOT_HEIGHT}
-                stroke="rgba(255, 255, 255, 0.28)"
+                stroke="#94A3B8"
                 strokeWidth="1"
                 strokeDasharray="3 3"
               />
@@ -306,15 +294,15 @@ export function ScenarioComparisonChart({
                 cx={hoverX}
                 cy={hoverBaseY}
                 r="4.5"
-                fill="#2DD4BF"
-                stroke="#080b14"
+                fill="#1D4ED8"
+                stroke="#ffffff"
                 strokeWidth="1.5"
               />
               <circle
                 cx={hoverX}
                 cy={hoverScenY}
                 r="5"
-                fill="#F43F5E"
+                fill="#E11D48"
                 stroke="#ffffff"
                 strokeWidth="1.5"
               />
@@ -343,23 +331,23 @@ export function ScenarioComparisonChart({
           >
             <div className="chart-tooltip-date">{hoveredDay.date}</div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-              <span style={{ color: '#99F6E4' }}>Baseline Closing:</span>
-              <strong style={{ color: '#F8FAFC' }}>
+              <span style={{ color: '#1D4ED8', fontWeight: 600 }}>Baseline Closing:</span>
+              <strong style={{ color: '#0F172A' }}>
                 {formatMoneyDisplay(hoveredDay.baselineClosingBalance, currency)}
               </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-              <span style={{ color: '#FDA4AF' }}>Scenario Closing:</span>
-              <strong style={{ color: '#F8FAFC' }}>
+              <span style={{ color: '#BE123C', fontWeight: 600 }}>Scenario Closing:</span>
+              <strong style={{ color: '#0F172A' }}>
                 {formatMoneyDisplay(hoveredDay.scenarioClosingBalance, currency)}
               </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginTop: 3 }}>
-              <span style={{ color: '#CBD5E1' }}>Closing Delta:</span>
+              <span style={{ color: '#475569' }}>Closing Delta:</span>
               <strong
                 style={{
                   color:
-                    hoverDeltaCmp > 0 ? '#34D399' : hoverDeltaCmp < 0 ? '#FDA4AF' : '#E2E8F0',
+                    hoverDeltaCmp > 0 ? '#059669' : hoverDeltaCmp < 0 ? '#BE123C' : '#475569',
                 }}
               >
                 {formatMoneyDisplay(hoveredDay.closingBalanceDelta, currency, { showSign: true })}
@@ -367,11 +355,11 @@ export function ScenarioComparisonChart({
             </div>
             <div
               style={{
-                borderTop: '1px solid rgba(255, 255, 255, 0.12)',
+                borderTop: '1px solid #E2E8F0',
                 marginTop: 5,
                 paddingTop: 5,
                 fontSize: 11,
-                color: '#CBD5E1',
+                color: '#475569',
               }}
             >
               <div>
@@ -392,7 +380,7 @@ export function ScenarioComparisonChart({
           <span
             className="legend-swatch"
             style={{
-              background: 'repeating-linear-gradient(90deg, #2DD4BF 0 6px, transparent 6px 10px)',
+              background: 'repeating-linear-gradient(90deg, #1D4ED8 0 6px, transparent 6px 10px)',
             }}
           />
           Baseline Closing Balance
@@ -401,8 +389,7 @@ export function ScenarioComparisonChart({
           <span
             className="legend-swatch"
             style={{
-              background: '#F43F5E',
-              boxShadow: '0 0 8px rgba(244, 63, 94, 0.5)',
+              background: '#E11D48',
             }}
           />
           {scenarioName} Closing Balance
@@ -411,7 +398,7 @@ export function ScenarioComparisonChart({
           <span
             className="legend-swatch"
             style={{
-              background: 'repeating-linear-gradient(90deg, #F59E0B 0 5px, transparent 5px 9px)',
+              background: 'repeating-linear-gradient(90deg, #D97706 0 5px, transparent 5px 9px)',
             }}
           />
           Warning Threshold ({formatMoneyDisplay(warningThreshold, currency)})

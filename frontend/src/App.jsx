@@ -2,16 +2,18 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Building2,
+  ChevronDown,
+  ChevronUp,
   FileSpreadsheet,
   FlaskConical,
   GitBranch,
   Landmark,
   LogOut,
+  Menu,
   Pencil,
   RefreshCw,
   SlidersHorizontal,
-  Sparkles,
-  TrendingUp,
+  X,
 } from 'lucide-react';
 import {
   clearAuthToken,
@@ -40,6 +42,16 @@ const EMPTY_DRAFT = (currency = 'USD') => ({
   endDate: '',
 });
 
+function getInitials(fullName) {
+  const parts = String(fullName || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'FS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function App() {
   const [authStatus, setAuthStatus] = useState(() => (getAuthToken() ? 'checking' : 'unauthenticated'));
   const [currentUser, setCurrentUser] = useState(null);
@@ -48,6 +60,8 @@ export function App() {
 
   const [workspace, setWorkspace] = useState('finsight');
   const [activeTab, setActiveTab] = useState('cashflow');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
 
   const [health, setHealth] = useState({
     backend: 'checking',
@@ -76,6 +90,8 @@ export function App() {
     setEditingOpeningBySme({});
     setValidationErrors({});
     setSmesError(null);
+    setMobileNavOpen(false);
+    setHealthOpen(false);
   }, []);
 
   useEffect(() => {
@@ -330,7 +346,7 @@ export function App() {
       <div className="auth-shell">
         <div className="auth-loading-shell card" role="status" aria-live="polite">
           <div className="brand-mark" aria-hidden="true">
-            <Landmark size={19} />
+            <Landmark size={18} />
           </div>
           <div>
             <p className="card-title" style={{ margin: 0 }}>
@@ -368,173 +384,248 @@ export function App() {
 
   const roleLabel = currentUser?.role === 'BANK_ANALYST' ? 'BankPilot Analyst' : 'SME Owner';
 
+  const overallHealthState =
+    health.backend === 'down' || health.database === 'down'
+      ? 'down'
+      : health.backend === 'checking' || health.database === 'checking'
+        ? 'checking'
+        : 'up';
+
+  const overallHealthLabel =
+    overallHealthState === 'up'
+      ? 'System Online'
+      : overallHealthState === 'down'
+        ? 'Service Attention'
+        : 'Checking System…';
+
+  const pageMeta =
+    workspace === 'bankpilot'
+      ? {
+          title: 'BankPilot Portfolio Review',
+          subtitle: 'Human-governed multi-SME liquidity review, audited provenance & exportable briefs',
+        }
+      : activeTab === 'invoices'
+        ? {
+            title: 'Invoices & Ledger',
+            subtitle: 'Gross receivables/payables settlement aging and immutable recorded transactions',
+          }
+        : activeTab === 'scenarios'
+          ? {
+              title: 'Scenario Simulator',
+              subtitle: 'Non-mutating BigDecimal timing and contract shock comparisons',
+            }
+          : {
+              title: 'Cash Flow & Forecast Overview',
+              subtitle: 'Deterministic daily closing cash roll-forward & CM2 conformal forecast intervals',
+            };
+
   return (
     <div className="app-shell" data-workspace={workspace}>
-      {/* Floating Left Glass Navigation Rail */}
-      <aside className="left-rail no-print" aria-label="Primary Navigation">
-        <button
-          type="button"
-          className="rail-brand"
-          onClick={() => {
-            setWorkspace('finsight');
-            setActiveTab('cashflow');
-          }}
-          title="FinSight + BankPilot"
-          aria-label="FinSight Home"
-        >
-          <Sparkles size={20} />
-        </button>
+      {mobileNavOpen && (
+        <div
+          className="sidebar-backdrop no-print"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-        <nav className="rail-nav" aria-label="Workspace Sections">
-          <button
-            type="button"
-            className={`rail-btn ${workspace === 'finsight' && activeTab === 'cashflow' ? 'active' : ''}`}
-            data-tooltip="Cash Flow & Forecast"
-            aria-label="Cash Flow & Forecast"
-            onClick={() => {
-              setWorkspace('finsight');
-              setActiveTab('cashflow');
-            }}
-          >
-            <Activity size={19} />
-          </button>
+      {/* Crisp Labeled Left Sidebar */}
+      <aside
+        className={`sidebar no-print ${mobileNavOpen ? 'mobile-open' : ''}`}
+        aria-label="Primary Navigation"
+      >
+        <div className="sidebar-top">
+          <div className="sidebar-brand-row">
+            <button
+              type="button"
+              className="sidebar-brand"
+              onClick={() => {
+                setWorkspace('finsight');
+                setActiveTab('cashflow');
+                setMobileNavOpen(false);
+              }}
+              aria-label="FinSight Home"
+            >
+              <span className="brand-mark" aria-hidden="true">
+                <Landmark size={17} />
+              </span>
+              <span>
+                <span className="sidebar-brand-name">FinSight</span>
+                <span className="sidebar-brand-sub">+ BankPilot</span>
+              </span>
+            </button>
 
-          <button
-            type="button"
-            className={`rail-btn ${workspace === 'finsight' && activeTab === 'invoices' ? 'active' : ''}`}
-            data-tooltip="Invoices & Ledger"
-            aria-label="Invoices & Ledger"
-            onClick={() => {
-              setWorkspace('finsight');
-              setActiveTab('invoices');
-            }}
-          >
-            <FileSpreadsheet size={19} />
-          </button>
-
-          <button
-            type="button"
-            className={`rail-btn ${workspace === 'finsight' && activeTab === 'scenarios' ? 'active' : ''}`}
-            data-tooltip="Scenario Simulator"
-            aria-label="Scenario Simulator"
-            onClick={() => {
-              setWorkspace('finsight');
-              setActiveTab('scenarios');
-            }}
-          >
-            <GitBranch size={19} />
-          </button>
-
-          <button
-            type="button"
-            className={`rail-btn ${workspace === 'bankpilot' ? 'active' : ''}`}
-            data-tooltip="BankPilot Review"
-            aria-label="BankPilot Review"
-            onClick={() => setWorkspace('bankpilot')}
-          >
-            <Building2 size={19} />
-          </button>
-        </nav>
-
-        <div className="rail-footer">
-          <div className="rail-status-stack" title={`Backend: ${health.backend.toUpperCase()} · DB: ${health.database.toUpperCase()}`}>
-            <span className={`health-dot ${health.backend}`} aria-label={`Backend ${health.backend}`} />
-            <span className={`health-dot ${health.database}`} aria-label={`Database ${health.database}`} />
+            <button
+              type="button"
+              className="icon-btn-light sidebar-close-btn"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation menu"
+            >
+              <X size={15} />
+            </button>
           </div>
-          <button
-            type="button"
-            className="icon-btn-dark"
-            onClick={handleRefreshAll}
-            title="Refresh system health and SMEs"
-            aria-label="Rail refresh system health and SMEs"
-          >
-            <RefreshCw size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn-dark"
-            onClick={handleSignOut}
-            title="Sign Out"
-            aria-label="End session"
-          >
-            <LogOut size={14} />
-          </button>
+
+          <div className="sidebar-group">
+            <span className="sidebar-section-label">FinSight SME</span>
+            <div className="sidebar-nav" role="tablist" aria-label="FinSight Views">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspace === 'finsight' && activeTab === 'cashflow'}
+                aria-label="Cash Flow & Forecast"
+                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'cashflow' ? 'active' : ''}`}
+                onClick={() => {
+                  setWorkspace('finsight');
+                  setActiveTab('cashflow');
+                  setMobileNavOpen(false);
+                }}
+              >
+                <Activity size={17} aria-hidden="true" />
+                <span className="sidebar-item-label">Overview</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspace === 'finsight' && activeTab === 'invoices'}
+                aria-label="Invoices & Ledger"
+                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'invoices' ? 'active' : ''}`}
+                onClick={() => {
+                  setWorkspace('finsight');
+                  setActiveTab('invoices');
+                  setMobileNavOpen(false);
+                }}
+              >
+                <FileSpreadsheet size={17} aria-hidden="true" />
+                <span className="sidebar-item-label">Invoices &amp; Ledger</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspace === 'finsight' && activeTab === 'scenarios'}
+                aria-label="Scenario Simulator"
+                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'scenarios' ? 'active' : ''}`}
+                onClick={() => {
+                  setWorkspace('finsight');
+                  setActiveTab('scenarios');
+                  setMobileNavOpen(false);
+                }}
+              >
+                <GitBranch size={17} aria-hidden="true" />
+                <span className="sidebar-item-label">Scenarios</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="sidebar-group">
+            <span className="sidebar-section-label">Governance Review</span>
+            <div className="sidebar-nav" role="navigation" aria-label="Governance Workspace">
+              <button
+                type="button"
+                className={`sidebar-item ${workspace === 'bankpilot' ? 'active-bankpilot' : ''}`}
+                onClick={() => {
+                  setWorkspace('bankpilot');
+                  setMobileNavOpen(false);
+                }}
+              >
+                <Building2 size={17} aria-hidden="true" />
+                <span className="sidebar-item-label">BankPilot Review</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="sidebar-footer">
+          <div className="sidebar-health-box">
+            <button
+              type="button"
+              className="sidebar-health-toggle"
+              aria-expanded={healthOpen}
+              onClick={() => setHealthOpen((prev) => !prev)}
+            >
+              <span className="sidebar-health-summary">
+                <span className={`health-dot ${overallHealthState}`} aria-hidden="true" />
+                <span>{overallHealthLabel}</span>
+              </span>
+              {healthOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            </button>
+
+            {healthOpen && (
+              <div className="sidebar-health-details" aria-label="System Health">
+                <div className="sidebar-health-row">
+                  <span className="sidebar-health-name">
+                    <span className={`health-dot ${health.backend}`} />
+                    Backend
+                  </span>
+                  <span className="mono">{health.backend.toUpperCase()}</span>
+                </div>
+                <div className="sidebar-health-row">
+                  <span className="sidebar-health-name">
+                    <span className={`health-dot ${health.database}`} />
+                    Database
+                  </span>
+                  <span className="mono">{health.database.toUpperCase()}</span>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-light"
+                  onClick={handleRefreshAll}
+                  aria-label="Refresh system health and SMEs"
+                >
+                  <RefreshCw size={12} aria-hidden="true" />
+                  Refresh Registry &amp; Health
+                </button>
+              </div>
+            )}
+          </div>
+
+          {currentUser && (
+            <div className="sidebar-user-card" aria-label="Signed-in user">
+              <div className="sidebar-user-row">
+                <span className="sidebar-avatar" aria-hidden="true">
+                  {getInitials(currentUser.fullName)}
+                </span>
+                <div className="sidebar-user-meta">
+                  <span className="sidebar-user-name">{currentUser.fullName}</span>
+                  <div>
+                    <Badge tone={currentUser.role === 'BANK_ANALYST' ? 'teal' : 'indigo'}>
+                      {roleLabel}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+              <button type="button" className="signout-btn" onClick={handleSignOut}>
+                <LogOut size={13} aria-hidden="true" />
+                Sign Out
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
       <div className="workspace-column">
-        <header className="topbar">
+        <header className="topbar no-print">
           <div className="topbar-inner">
-            <div className="brand-group">
-              <div className="brand-mark" aria-hidden="true">
-                <Landmark size={19} />
-              </div>
-              <div>
-                <h1 className="brand-title">FinSight + BankPilot</h1>
-                <p className="brand-subtitle">
-                  {workspace === 'bankpilot'
-                    ? 'Human-Governed Multi-SME Portfolio Review & Audited Provenance'
-                    : 'Deterministic Liquidity Analytics, Scenario Simulation & Conformal Forecasting'}
-                </p>
+            <div className="topbar-title-area">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open navigation menu"
+              >
+                <Menu size={18} />
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <h1 className="brand-title">{pageMeta.title}</h1>
+                <p className="brand-subtitle">{pageMeta.subtitle}</p>
               </div>
             </div>
 
             <div className="topbar-right">
-              <nav className="mode-switcher" aria-label="Workspace Mode">
-                <button
-                  type="button"
-                  className={`mode-btn ${workspace === 'finsight' ? 'active-finsight' : ''}`}
-                  onClick={() => setWorkspace('finsight')}
-                >
-                  <TrendingUp size={15} />
-                  FinSight SME Workspace
-                </button>
-                <button
-                  type="button"
-                  className={`mode-btn ${workspace === 'bankpilot' ? 'active-bankpilot' : ''}`}
-                  onClick={() => setWorkspace('bankpilot')}
-                >
-                  <Building2 size={15} />
-                  BankPilot Analyst Review
-                </button>
-              </nav>
-
-              <div className="health-cluster" aria-label="System Health">
-                <span className="health-pill" title="Java Spring Backend (/api/health)">
-                  <span className={`health-dot ${health.backend}`} />
-                  Backend: {health.backend.toUpperCase()}
-                </span>
-                <span className="health-pill" title="PostgreSQL Database (/api/health/database)">
-                  <span className={`health-dot ${health.database}`} />
-                  Database: {health.database.toUpperCase()}
-                </span>
-                <button
-                  type="button"
-                  className="icon-btn-dark"
-                  onClick={handleRefreshAll}
-                  title="Refresh system health and SMEs"
-                  aria-label="Refresh system health and SMEs"
-                >
-                  <RefreshCw size={14} />
-                </button>
-              </div>
-
-              {currentUser && (
-                <div className="user-pill" aria-label="Signed-in user">
-                  <span className="user-pill-name">{currentUser.fullName}</span>
-                  <Badge tone={currentUser.role === 'BANK_ANALYST' ? 'teal' : 'indigo'}>
-                    {roleLabel}
-                  </Badge>
-                  <button
-                    type="button"
-                    className="signout-btn"
-                    onClick={handleSignOut}
-                  >
-                    <LogOut size={13} aria-hidden="true" />
-                    Sign Out
-                  </button>
-                </div>
-              )}
+              <Badge tone={workspace === 'bankpilot' ? 'teal' : 'indigo'}>
+                {workspace === 'bankpilot' ? 'BankPilot Governance' : 'FinSight SME'}
+              </Badge>
             </div>
           </div>
         </header>
@@ -550,10 +641,13 @@ export function App() {
 
           {workspace === 'finsight' ? (
             <>
-              <section className="control-card no-print" aria-label="SME and Explicit Opening Cash Controls">
+              <section
+                className={`control-card no-print ${!isCompactOpening && !committedParams ? 'control-card-onboarding' : ''}`}
+                aria-label="SME and Explicit Opening Cash Controls"
+              >
                 {isCompactOpening ? (
                   <div className="compact-opening-bar">
-                    {renderSmeSelector()}
+                    <div className="compact-opening-sme">{renderSmeSelector()}</div>
                     <div className="compact-opening-summary">
                       <Badge tone="green">
                         Opening {committedParams.openingAmount} {committedParams.currency} ·{' '}
@@ -584,17 +678,24 @@ export function App() {
                   </div>
                 ) : (
                   <div className="control-header">
-                    <div className="control-title-group">
-                      <SlidersHorizontal size={16} color="var(--mint-400)" />
-                      <h2 className="control-title">SME Context &amp; Explicit Opening Cash Input</h2>
-                      {selectedSme && <Badge tone="indigo">Currency: {selectedSme.currency}</Badge>}
-                      {committedParams ? (
-                        <Badge tone="green">
-                          Active: {committedParams.openingAmount} {committedParams.currency} ({committedParams.openingDate} →{' '}
-                          {committedParams.endDate})
-                        </Badge>
-                      ) : (
-                        <Badge tone="amber">Opening cash required (never defaulted to 0.00)</Badge>
+                    <div>
+                      <div className="control-title-group">
+                        <SlidersHorizontal size={16} color="var(--accent-primary)" aria-hidden="true" />
+                        <h2 className="control-title">SME Context &amp; Explicit Opening Cash Input</h2>
+                        {selectedSme && <Badge tone="indigo">Currency: {selectedSme.currency}</Badge>}
+                        {committedParams ? (
+                          <Badge tone="green">
+                            Active: {committedParams.openingAmount} {committedParams.currency} (
+                            {committedParams.openingDate} → {committedParams.endDate})
+                          </Badge>
+                        ) : (
+                          <Badge tone="amber">Opening cash required (never defaulted to 0.00)</Badge>
+                        )}
+                      </div>
+                      {!committedParams && (
+                        <p className="control-onboarding-sub">
+                          Select an SME and enter an exact 2-decimal opening balance and date range, or load a verified FS1 synthetic preset.
+                        </p>
                       )}
                     </div>
 
@@ -699,43 +800,10 @@ export function App() {
 
               <SyntheticProvenanceBanner smeName={selectedSme?.name} />
 
-              <div className="tabs-bar no-print" role="tablist" aria-label="FinSight Views">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'cashflow'}
-                  className={`tab-btn ${activeTab === 'cashflow' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('cashflow')}
-                >
-                  <Activity size={15} />
-                  Cash Flow &amp; Forecast
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'invoices'}
-                  className={`tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('invoices')}
-                >
-                  <FileSpreadsheet size={15} />
-                  Invoices &amp; Ledger
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'scenarios'}
-                  className={`tab-btn ${activeTab === 'scenarios' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('scenarios')}
-                >
-                  <GitBranch size={15} />
-                  Scenario Simulator
-                </button>
-              </div>
-
               {!selectedSme && !smesLoading ? (
                 <EmptyState
                   title="No SME records found"
-                  description="Load SME data into PostgreSQL (for example via the manual FS1 synthetic data CLI) and click refresh in the top bar."
+                  description="Load SME data into PostgreSQL (for example via the manual FS1 synthetic data CLI) and refresh from the system status panel."
                 />
               ) : (
                 <>

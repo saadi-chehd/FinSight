@@ -47,7 +47,7 @@ import {
 
 const QUICK_HORIZONS = ['7,30', '7,14,30', '7,30,60'];
 const PAGE_SIZE = 25;
-const DONUT_COLORS = ['#8B5CF6', '#2DD4BF', '#F59E0B', '#EC4899', '#6366F1'];
+const DONUT_COLORS = ['#2563EB', '#0D9488', '#475569', '#D97706', '#6366F1'];
 
 const CURRENCY_SYMBOLS = {
   USD: '$',
@@ -310,9 +310,8 @@ function HeroTrajectorySparkline({ days = [], forecast = null, warningThreshold 
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2DD4BF" stopOpacity="0.34" />
-            <stop offset="75%" stopColor="#2DD4BF" stopOpacity="0.06" />
-            <stop offset="100%" stopColor="#2DD4BF" stopOpacity="0" />
+            <stop offset="0%" stopColor="#2563EB" stopOpacity="0.14" />
+            <stop offset="100%" stopColor="#2563EB" stopOpacity="0" />
           </linearGradient>
         </defs>
 
@@ -322,45 +321,35 @@ function HeroTrajectorySparkline({ days = [], forecast = null, warningThreshold 
             x2={model.WIDTH - model.PAD.right}
             y1={model.thresholdY}
             y2={model.thresholdY}
-            stroke="#F59E0B"
-            strokeOpacity="0.55"
+            stroke="#D97706"
+            strokeOpacity="0.65"
             strokeWidth="1.25"
             strokeDasharray="4 4"
           />
         )}
 
         {model.fcBandPoints && (
-          <polygon points={model.fcBandPoints} fill="rgba(139, 92, 246, 0.20)" />
+          <polygon points={model.fcBandPoints} fill="rgba(13, 148, 136, 0.14)" />
         )}
 
         {model.areaPath && <path d={model.areaPath} fill={`url(#${gradId})`} />}
 
         {model.plottedHist.length > 1 && (
-          <>
-            <path
-              d={model.histPath}
-              fill="none"
-              stroke="rgba(45, 212, 191, 0.28)"
-              strokeWidth="6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d={model.histPath}
-              fill="none"
-              stroke="#2DD4BF"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </>
+          <path
+            d={model.histPath}
+            fill="none"
+            stroke="#1D4ED8"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         )}
 
         {model.fcPath && (
           <path
             d={model.fcPath}
             fill="none"
-            stroke="#8B5CF6"
+            stroke="#0D9488"
             strokeWidth="2"
             strokeDasharray="5 4"
             strokeLinecap="round"
@@ -373,24 +362,24 @@ function HeroTrajectorySparkline({ days = [], forecast = null, warningThreshold 
             cx={fp.x}
             cy={fp.y}
             r="3.2"
-            fill="#8B5CF6"
+            fill="#0D9488"
             stroke="#ffffff"
             strokeWidth="1.3"
           />
         ))}
 
-        {/* Glowing white-ringed mint node at originDate */}
+        {/* Soft cobalt origin node at originDate */}
         <circle
           cx={model.originNode.x}
           cy={model.originNode.y}
           r="9"
-          fill="rgba(45, 212, 191, 0.26)"
+          fill="rgba(29, 78, 216, 0.16)"
         />
         <circle
           cx={model.originNode.x}
           cy={model.originNode.y}
           r="4.6"
-          fill="#2DD4BF"
+          fill="#1D4ED8"
           stroke="#ffffff"
           strokeWidth="2.2"
         />
@@ -501,7 +490,7 @@ function OutflowDonutChart({ slices, totalFormatted }) {
           cy={cy}
           r={r}
           fill="none"
-          stroke="rgba(255, 255, 255, 0.06)"
+          stroke="#F1F5F9"
           strokeWidth={strokeWidth}
         />
         {segments.map((seg) => (
@@ -1040,7 +1029,7 @@ export function CashFlowForecastView({
                   <div className="card-header" style={{ marginBottom: 0 }}>
                     <div>
                       <h3 className="card-title">
-                        <PieChart size={16} color="#8B5CF6" aria-hidden="true" />
+                        <PieChart size={16} color="#1D4ED8" aria-hidden="true" />
                         Outflow Category Mix
                       </h3>
                       <p className="card-subtitle">
@@ -1089,7 +1078,7 @@ export function CashFlowForecastView({
                   <div className="card-header" style={{ marginBottom: 0 }}>
                     <div>
                       <h3 className="card-title">
-                        <Receipt size={16} color="#2DD4BF" aria-hidden="true" />
+                        <Receipt size={16} color="#047857" aria-hidden="true" />
                         Recent Transactions
                       </h3>
                       <p className="card-subtitle">
@@ -1162,7 +1151,7 @@ export function CashFlowForecastView({
             <div className="card-header" style={{ marginBottom: 0 }}>
               <div>
                 <h3 className="card-title">
-                  <TrendingUp size={17} color="#8B5CF6" />
+                  <TrendingUp size={17} color="#1D4ED8" />
                   Conditional Forecast Controls &amp; Diagnostics
                 </h3>
                 <p className="card-subtitle">
@@ -1309,8 +1298,8 @@ export function CashFlowForecastView({
                   <div
                     className="banner"
                     style={{
-                      background: 'rgba(255, 255, 255, 0.04)',
-                      borderColor: 'rgba(255, 255, 255, 0.12)',
+                      background: '#F8FAFC',
+                      borderColor: '#E2E8F0',
                       color: 'var(--text-primary)',
                       padding: '12px 16px',
                     }}
@@ -1619,9 +1608,9 @@ export function CashFlowForecastView({
                                 style={{
                                   color:
                                     netCmp > 0
-                                      ? 'var(--mint-300)'
+                                      ? '#059669'
                                       : netCmp < 0
-                                        ? 'var(--rose-300)'
+                                        ? '#BE123C'
                                         : undefined,
                                 }}
                               >
@@ -1631,7 +1620,7 @@ export function CashFlowForecastView({
                                 className="num tabular-nums"
                                 style={{
                                   fontWeight: 600,
-                                  color: closingCmp < 0 ? 'var(--rose-300)' : undefined,
+                                  color: closingCmp < 0 ? '#BE123C' : undefined,
                                 }}
                               >
                                 {formatMoneyDisplay(day.closingBalance, reportCurrency)}

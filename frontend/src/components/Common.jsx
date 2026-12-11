@@ -8,8 +8,8 @@ export function SyntheticProvenanceBanner({ smeName }) {
     return null;
   }
   return (
-    <div className="banner banner-synthetic" role="note" data-testid="synthetic-provenance-banner">
-      <FlaskConical size={18} className="banner-icon" aria-hidden="true" />
+    <div className="banner banner-synthetic banner-sleek" role="note" data-testid="synthetic-provenance-banner">
+      <FlaskConical size={16} className="banner-icon" aria-hidden="true" />
       <div className="banner-content">
         <p className="banner-title">Synthetic Exercise Data Provenance (FS1)</p>
         <p className="banner-text">
@@ -27,7 +27,7 @@ export function DisclaimerBanner({ title = 'Conditional Analysis Notice', text, 
   const cls = variant === 'governance' ? 'banner banner-governance' : 'banner banner-disclaimer';
   return (
     <div className={cls} role="note">
-      <Icon size={18} className="banner-icon" aria-hidden="true" />
+      <Icon size={17} className="banner-icon" aria-hidden="true" />
       <div className="banner-content">
         <p className="banner-title">{title}</p>
         <p className="banner-text">{text}</p>
@@ -40,7 +40,7 @@ export function ApiErrorAlert({ error, title = 'Request Error', onRetry }) {
   if (!error) return null;
   return (
     <div className="banner banner-error" role="alert">
-      <AlertTriangle size={18} className="banner-icon" aria-hidden="true" />
+      <AlertTriangle size={17} className="banner-icon" aria-hidden="true" />
       <div className="banner-content">
         <p className="banner-title">{title}</p>
         <p className="banner-text">{getFriendlyErrorMessage(error)}</p>
