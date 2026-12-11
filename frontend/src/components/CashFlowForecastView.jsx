@@ -489,7 +489,7 @@ export function CashFlowForecastView({
   const showTechnicalDiagnostics = canViewTechnicalDiagnostics(user);
   const demoUser = isDemoUser(user);
 
-  const [cashFlowReport, setCashFlowReport] = useState(null);
+  const [cashFlowState, setCashFlowState] = useState({ key: null, data: null });
   const [cashFlowLoading, setCashFlowLoading] = useState(false);
   const [cashFlowError, setCashFlowError] = useState(null);
   const [cashFlowNonce, setCashFlowNonce] = useState(0);
@@ -503,7 +503,7 @@ export function CashFlowForecastView({
   const [committedHorizons, setCommittedHorizons] = useState('7,30');
   const [horizonsError, setHorizonsError] = useState(null);
 
-  const [forecast, setForecast] = useState(null);
+  const [forecastState, setForecastState] = useState({ key: null, data: null });
   const [forecastLoading, setForecastLoading] = useState(false);
   const [forecastError, setForecastError] = useState(null);
   const [forecastNonce, setForecastNonce] = useState(0);
@@ -519,10 +519,19 @@ export function CashFlowForecastView({
   const currency = params?.currency || sme?.currency || 'USD';
   const endDate = params?.endDate;
 
+  const requestKey =
+    smeId && openingDate && openingAmount !== undefined && currency && endDate
+      ? `${smeId}|${openingDate}|${openingAmount}|${currency}|${endDate}`
+      : null;
+
+  const cashFlowReport = cashFlowState.key === requestKey ? cashFlowState.data : null;
+  const forecast = forecastState.key === requestKey ? forecastState.data : null;
+  const historyDays = forecast?.historyDays ?? (cashFlowReport?.days?.length || null);
+
   // Fetch deterministic daily cash-flow report independently
   useEffect(() => {
-    if (!smeId || !openingDate || openingAmount === undefined || !currency || !endDate) {
-      setCashFlowReport(null);
+    if (!requestKey) {
+      setCashFlowState({ key: null, data: null });
       setCashFlowError(null);
       setCashFlowLoading(false);
       return undefined;
@@ -535,14 +544,14 @@ export function CashFlowForecastView({
     getCashFlow(smeId, { openingDate, openingAmount, currency, endDate }, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) {
-          setCashFlowReport(data);
+          setCashFlowState({ key: requestKey, data });
           setCurrentPage(1);
         }
       })
       .catch((err) => {
         if (!controller.signal.aborted && err?.name !== 'AbortError') {
           setCashFlowError(err);
-          setCashFlowReport(null);
+          setCashFlowState({ key: requestKey, data: null });
         }
       })
       .finally(() => {
@@ -552,7 +561,7 @@ export function CashFlowForecastView({
       });
 
     return () => controller.abort();
-  }, [smeId, openingDate, openingAmount, currency, endDate, cashFlowNonce]);
+  }, [requestKey, smeId, openingDate, openingAmount, currency, endDate, cashFlowNonce]);
 
   // Fetch recorded transactions independently so errors or {} mocks never break cash-flow/forecast
   useEffect(() => {
@@ -587,31 +596,49 @@ export function CashFlowForecastView({
 
   // Fetch conditional forecast independently so 503/422 never blocks the cash-flow report
   useEffect(() => {
-    if (!smeId || !openingDate || openingAmount === undefined || !currency || !endDate) {
-      setForecast(null);
+    if (!requestKey) {
+      setForecastState({ key: null, data: null });
       setForecastError(null);
       setForecastLoading(false);
       return undefined;
     }
 
+    const horizonCheck = validateHorizonsInput(committedHorizons, {
+      model: effectiveModel,
+      historyDays,
+    });
+    if (!horizonCheck.valid) {
+      setHorizonsError(horizonCheck.error);
+      setForecastLoading(false);
+      return undefined;
+    }
+
+    setHorizonsError(null);
     const controller = new AbortController();
     setForecastLoading(true);
     setForecastError(null);
 
     getForecast(
       smeId,
-      { openingDate, openingAmount, currency, endDate, horizons: committedHorizons, model: effectiveModel },
+      {
+        openingDate,
+        openingAmount,
+        currency,
+        endDate,
+        horizons: horizonCheck.normalized,
+        model: effectiveModel,
+      },
       controller.signal,
     )
       .then((data) => {
         if (!controller.signal.aborted) {
-          setForecast(data);
+          setForecastState({ key: requestKey, data });
         }
       })
       .catch((err) => {
         if (!controller.signal.aborted && err?.name !== 'AbortError') {
           setForecastError(err);
-          setForecast(null);
+          setForecastState({ key: requestKey, data: null });
         }
       })
       .finally(() => {
@@ -621,7 +648,9 @@ export function CashFlowForecastView({
       });
 
     return () => controller.abort();
-  }, [smeId, openingDate, openingAmount, currency, endDate, committedHorizons, effectiveModel, forecastNonce]);
+    // Intentionally omit historyDays so loading initial forecast/cashFlow does not re-fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey, smeId, openingDate, openingAmount, currency, endDate, committedHorizons, effectiveModel, forecastNonce]);
 
   const warningsByDate = useMemo(() => {
     const map = new Map();
@@ -731,8 +760,6 @@ export function CashFlowForecastView({
     () => getEnsembleWeightRows(forecast?.model?.ensembleWeights),
     [forecast],
   );
-
-  const historyDays = forecast?.historyDays ?? (cashFlowReport?.days?.length || null);
 
   if (!sme || !params) {
     return (
@@ -1472,6 +1499,7 @@ export function CashFlowForecastView({
                 warningThreshold={cashFlowReport.warningThreshold}
                 currency={reportCurrency}
                 forecast={forecast}
+                showTechnicalDiagnostics={showTechnicalDiagnostics}
               />
             </>
           )}
