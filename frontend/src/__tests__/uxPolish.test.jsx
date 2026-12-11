@@ -188,9 +188,10 @@ describe('UX Polish, Role-Gated Forecast Diagnostics & Horizon Limits', () => {
     ).toBeInTheDocument();
 
     const tablist = screen.getByRole('tablist', { name: /Cash Flow Sections/i });
-    expect(within(tablist).getByRole('tab', { name: 'Detailed Chart' })).toBeInTheDocument();
+    const chartTab = within(tablist).getByRole('tab', { name: 'Detailed Chart' });
+    expect(chartTab).toBeInTheDocument();
 
-    // Technical diagnostics must NOT be shown
+    // Technical diagnostics must NOT be shown on Summary
     expect(screen.queryByLabelText(/Forecasting Model/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Version: CM2/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Ensemble Horizon Weights')).not.toBeInTheDocument();
@@ -198,6 +199,13 @@ describe('UX Polish, Role-Gated Forecast Diagnostics & Horizon Limits', () => {
     expect(screen.queryByText(/gbdt_direct/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Active Members/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Residual count/i)).not.toBeInTheDocument();
+
+    // Detailed Chart tab also avoids conformal/residual jargon for real SME owners
+    fireEvent.click(chartTab);
+    expect(screen.getByText('Likely Range (80%)')).toBeInTheDocument();
+    expect(screen.getByText('Conservative Range (95%)')).toBeInTheDocument();
+    expect(screen.queryByText(/Conformal Band/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Residuals:/i)).not.toBeInTheDocument();
   });
 
   it('shows Demo / Technical Diagnostics badge, model selector, CM2 metadata, and ensemble weights for demo SME user', async () => {
@@ -248,5 +256,50 @@ describe('UX Polish, Role-Gated Forecast Diagnostics & Horizon Limits', () => {
       String(url).includes('/forecast'),
     ).length;
     expect(forecastCallsAfter).toBe(forecastCallsBefore);
+  });
+
+  it('blocks switching from drift_calendar (350d committed) to ensemble_ml on 731d history without calling /forecast', async () => {
+    const fetchMock = createFetchMock();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <CashFlowForecastView
+        sme={SAMPLE_SME}
+        params={SAMPLE_PARAMS}
+        user={{ email: 'sme@finsight.local', role: 'SME_OWNER' }}
+      />,
+    );
+
+    const modelSelect = await screen.findByLabelText(/Forecasting Model/i);
+    await screen.findByLabelText(/Horizons \(1–327 days · 7–90d recommended\)/i);
+
+    fireEvent.change(modelSelect, { target: { value: 'drift_calendar' } });
+    const horizonInput = await screen.findByLabelText(/Horizons \(1–365 days · 7–90d recommended\)/i);
+
+    fireEvent.change(horizonInput, { target: { value: '350' } });
+    fireEvent.click(screen.getByRole('button', { name: /Apply Horizons/i }));
+
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) =>
+          String(url).includes('/forecast') &&
+          String(url).includes('model=drift_calendar') &&
+          String(url).includes('horizons=350'),
+      ),
+    ).toBe(true);
+
+    // Switch back to ensemble_ml while 350 is still committed -> blocked client-side
+    fireEvent.change(modelSelect, { target: { value: 'ensemble_ml' } });
+
+    const errorEl = await screen.findByText(/maximum reliable horizon for this model is 327 days/i);
+    expect(errorEl).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) =>
+          String(url).includes('/forecast') &&
+          String(url).includes('model=ensemble_ml') &&
+          String(url).includes('horizons=350'),
+      ),
+    ).toBe(false);
   });
 });

@@ -39,6 +39,7 @@ export function CashFlowChart({
   warningThreshold = '0.00',
   currency = 'USD',
   forecast = null,
+  showTechnicalDiagnostics = true,
 }) {
   const [zoomWindow, setZoomWindow] = useState('all');
   const [hoverInfo, setHoverInfo] = useState(null);
@@ -294,7 +295,9 @@ export function CashFlowChart({
             Historical roll-forward closing balances ({visibleDays[0]?.date} →{' '}
             {visibleDays[visibleDays.length - 1]?.date})
             {sortedForecasts.length > 0
-              ? ` with ${sortedForecasts.length} conformal forecast horizon(s) from ${chartModel?.originDate}`
+              ? showTechnicalDiagnostics
+                ? ` with ${sortedForecasts.length} conformal forecast horizon(s) from ${chartModel?.originDate}`
+                : ` with ${sortedForecasts.length} forecast horizon(s) from ${chartModel?.originDate}`
               : ''}
           </p>
         </div>
@@ -624,16 +627,20 @@ export function CashFlowChart({
                     </strong>
                   </div>
                   <div className="tabular-nums">
-                    80% CI: {formatMoneyDisplay(hoverInfo.point.forecast.interval80.lower, currency)} →{' '}
+                    {showTechnicalDiagnostics ? '80% CI:' : 'Likely (80%):'}{' '}
+                    {formatMoneyDisplay(hoverInfo.point.forecast.interval80.lower, currency)} →{' '}
                     {formatMoneyDisplay(hoverInfo.point.forecast.interval80.upper, currency)}
                   </div>
                   <div className="tabular-nums">
-                    95% CI: {formatMoneyDisplay(hoverInfo.point.forecast.interval95.lower, currency)} →{' '}
+                    {showTechnicalDiagnostics ? '95% CI:' : 'Conservative (95%):'}{' '}
+                    {formatMoneyDisplay(hoverInfo.point.forecast.interval95.lower, currency)} →{' '}
                     {formatMoneyDisplay(hoverInfo.point.forecast.interval95.upper, currency)}
                   </div>
-                  <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
-                    Residuals: {hoverInfo.point.forecast.residualCount}
-                  </div>
+                  {showTechnicalDiagnostics && (
+                    <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
+                      Residuals: {hoverInfo.point.forecast.residualCount}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -681,11 +688,11 @@ export function CashFlowChart({
                 </span>
                 <span className="legend-item">
                   <span className="legend-band" style={{ background: 'rgba(13, 148, 136, 0.22)' }} />
-                  80% Conformal Band
+                  {showTechnicalDiagnostics ? '80% Conformal Band' : 'Likely Range (80%)'}
                 </span>
                 <span className="legend-item">
                   <span className="legend-band" style={{ background: 'rgba(13, 148, 136, 0.11)' }} />
-                  95% Conformal Band
+                  {showTechnicalDiagnostics ? '95% Conformal Band' : 'Conservative Range (95%)'}
                 </span>
               </>
             )}

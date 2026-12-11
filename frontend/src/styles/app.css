@@ -501,6 +501,7 @@ h4 {
 .main-container {
   max-width: 1360px;
   width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: 20px 24px 48px;
   flex: 1;
@@ -516,6 +517,8 @@ h4 {
   border-radius: var(--radius-card);
   padding: 20px 22px;
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -964,6 +967,8 @@ h4 {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+  width: 100%;
 }
 
 .grid-2 {
@@ -991,7 +996,7 @@ h4 {
 
 .bento-row-mid {
   display: grid;
-  grid-template-columns: minmax(290px, 0.92fr) minmax(0, 1.38fr);
+  grid-template-columns: minmax(320px, 1fr) minmax(0, 1.32fr);
   gap: 16px;
   align-items: stretch;
 }
@@ -1254,7 +1259,7 @@ h4 {
   grid-template-columns: 176px minmax(0, 1fr);
   align-items: center;
   align-content: center;
-  gap: 20px;
+  gap: 14px;
 }
 
 .donut-svg-wrap {
@@ -1302,14 +1307,14 @@ h4 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 
 .donut-legend-left {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
@@ -1322,7 +1327,7 @@ h4 {
 }
 
 .donut-label {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -1597,6 +1602,8 @@ h4 {
 
 .table-wrap {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
