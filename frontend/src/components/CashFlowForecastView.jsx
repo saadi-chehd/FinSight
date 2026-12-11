@@ -36,6 +36,12 @@ import {
   sumMoneyStrings,
   validateMoneyInput,
 } from '../utils/money';
+import {
+  canViewTechnicalDiagnostics,
+  formatHorizonsLabel,
+  isDemoUser,
+  validateHorizonsInput,
+} from '../utils/forecastLimits';
 import { CashFlowChart } from './CashFlowChart';
 import {
   ApiErrorAlert,
@@ -55,50 +61,6 @@ const CURRENCY_SYMBOLS = {
   GBP: '£',
   TRY: '₺',
 };
-
-function validateHorizonsInput(raw) {
-  const trimmed = String(raw ?? '').trim();
-  if (!trimmed) {
-    return { valid: false, normalized: null, error: 'Enter at least one forecast horizon (1–365).' };
-  }
-  const parts = trimmed.split(',').map((p) => p.trim());
-  if (parts.some((p) => p === '')) {
-    return {
-      valid: false,
-      normalized: null,
-      error: 'Horizons must be comma-separated integers without empty entries (e.g. 7,30).',
-    };
-  }
-  const seen = new Set();
-  const parsed = [];
-  for (const part of parts) {
-    if (!/^\d+$/.test(part)) {
-      return {
-        valid: false,
-        normalized: null,
-        error: `Invalid horizon "${part}". Use positive integers between 1 and 365.`,
-      };
-    }
-    const num = Number(part);
-    if (!Number.isInteger(num) || num < 1 || num > 365) {
-      return {
-        valid: false,
-        normalized: null,
-        error: `Horizon ${part} is out of range. Allowed range is 1..365 days.`,
-      };
-    }
-    if (seen.has(num)) {
-      return {
-        valid: false,
-        normalized: null,
-        error: `Duplicate horizon ${num}. All horizon days must be unique.`,
-      };
-    }
-    seen.add(num);
-    parsed.push(num);
-  }
-  return { valid: true, normalized: parsed.join(','), error: null };
-}
 
 /**
  * Splits an exact 2-decimal monetary string into grouped main amount and muted cents
@@ -453,11 +415,11 @@ function computeOutflowMix(txList) {
 }
 
 function OutflowDonutChart({ slices, totalFormatted }) {
-  const size = 156;
+  const size = 176;
   const cx = size / 2;
   const cy = size / 2;
-  const r = 56;
-  const strokeWidth = 16;
+  const r = 68;
+  const strokeWidth = 14;
   const circumference = 2 * Math.PI * r;
   const useRoundCaps = slices.length > 1 && slices.every((s) => s.frac * circumference >= 24);
   const gap = slices.length === 1 ? 0 : useRoundCaps ? 19 : 3;
@@ -519,10 +481,14 @@ function OutflowDonutChart({ slices, totalFormatted }) {
 export function CashFlowForecastView({
   sme,
   params,
+  user,
   onNavigateTab,
   onApplyFs1Preset,
   fs1Preset,
 }) {
+  const showTechnicalDiagnostics = canViewTechnicalDiagnostics(user);
+  const demoUser = isDemoUser(user);
+
   const [cashFlowReport, setCashFlowReport] = useState(null);
   const [cashFlowLoading, setCashFlowLoading] = useState(false);
   const [cashFlowError, setCashFlowError] = useState(null);
@@ -532,6 +498,7 @@ export function CashFlowForecastView({
   const [txLoading, setTxLoading] = useState(false);
 
   const [model, setModel] = useState('ensemble_ml');
+  const effectiveModel = showTechnicalDiagnostics ? model : 'ensemble_ml';
   const [horizonsDraft, setHorizonsDraft] = useState('7,30');
   const [committedHorizons, setCommittedHorizons] = useState('7,30');
   const [horizonsError, setHorizonsError] = useState(null);
@@ -633,7 +600,7 @@ export function CashFlowForecastView({
 
     getForecast(
       smeId,
-      { openingDate, openingAmount, currency, endDate, horizons: committedHorizons, model },
+      { openingDate, openingAmount, currency, endDate, horizons: committedHorizons, model: effectiveModel },
       controller.signal,
     )
       .then((data) => {
@@ -654,7 +621,7 @@ export function CashFlowForecastView({
       });
 
     return () => controller.abort();
-  }, [smeId, openingDate, openingAmount, currency, endDate, committedHorizons, model, forecastNonce]);
+  }, [smeId, openingDate, openingAmount, currency, endDate, committedHorizons, effectiveModel, forecastNonce]);
 
   const warningsByDate = useMemo(() => {
     const map = new Map();
@@ -765,6 +732,8 @@ export function CashFlowForecastView({
     [forecast],
   );
 
+  const historyDays = forecast?.historyDays ?? (cashFlowReport?.days?.length || null);
+
   if (!sme || !params) {
     return (
       <EmptyState
@@ -777,7 +746,7 @@ export function CashFlowForecastView({
 
   const handleApplyHorizons = (e) => {
     e.preventDefault();
-    const check = validateHorizonsInput(horizonsDraft);
+    const check = validateHorizonsInput(horizonsDraft, { model: effectiveModel, historyDays });
     if (!check.valid) {
       setHorizonsError(check.error);
       return;
@@ -788,9 +757,14 @@ export function CashFlowForecastView({
   };
 
   const handleQuickHorizon = (preset) => {
-    setHorizonsError(null);
     setHorizonsDraft(preset);
-    setCommittedHorizons(preset);
+    const check = validateHorizonsInput(preset, { model: effectiveModel, historyDays });
+    if (!check.valid) {
+      setHorizonsError(check.error);
+      return;
+    }
+    setHorizonsError(null);
+    setCommittedHorizons(check.normalized);
   };
 
   const handleExportCsv = () => {
@@ -850,7 +824,7 @@ export function CashFlowForecastView({
           className={`segmented-tab ${subTab === 'charts' ? 'active' : ''}`}
           onClick={() => setSubTab('charts')}
         >
-          Detailed Chart &amp; Models
+          {showTechnicalDiagnostics ? 'Detailed Chart & Models' : 'Detailed Chart'}
         </button>
         <button
           type="button"
@@ -1150,12 +1124,21 @@ export function CashFlowForecastView({
           <section className="card section-stack" aria-label="Forecast Controls and Diagnostics">
             <div className="card-header" style={{ marginBottom: 0 }}>
               <div>
-                <h3 className="card-title">
-                  <TrendingUp size={17} color="#1D4ED8" />
-                  Conditional Forecast Controls &amp; Diagnostics
-                </h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <h3 className="card-title">
+                    <TrendingUp size={17} color="#1D4ED8" />
+                    {showTechnicalDiagnostics
+                      ? 'Conditional Forecast Controls & Diagnostics'
+                      : 'Cash-Flow Outlook'}
+                  </h3>
+                  {showTechnicalDiagnostics && demoUser && (
+                    <Badge tone="sky">Demo / Technical Diagnostics</Badge>
+                  )}
+                </div>
                 <p className="card-subtitle">
-                  Conformal prediction intervals derived strictly from historical daily closing balances
+                  {showTechnicalDiagnostics
+                    ? 'Conformal prediction intervals derived strictly from historical daily closing balances'
+                    : 'Expected closing balances and confidence ranges based on your historical daily cash flow'}
                 </p>
               </div>
               <button
@@ -1170,27 +1153,29 @@ export function CashFlowForecastView({
             </div>
 
             <form className="toolbar no-print" onSubmit={handleApplyHorizons} style={{ marginBottom: 0 }} noValidate>
-              <div className="field" style={{ minWidth: 230 }}>
-                <label className="field-label" htmlFor="forecast-model-select">
-                  Forecasting Model
-                </label>
-                <select
-                  id="forecast-model-select"
-                  className="select"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                >
-                  {FORECAST_MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {showTechnicalDiagnostics && (
+                <div className="field" style={{ minWidth: 230 }}>
+                  <label className="field-label" htmlFor="forecast-model-select">
+                    Forecasting Model
+                  </label>
+                  <select
+                    id="forecast-model-select"
+                    className="select"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                  >
+                    {FORECAST_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-              <div className="field" style={{ minWidth: 210, flex: '1 1 210px', maxWidth: 320 }}>
+              <div className="field" style={{ minWidth: 210, flex: '1 1 210px', maxWidth: 360 }}>
                 <label className="field-label" htmlFor="forecast-horizons-input">
-                  Horizons (unique integers 1..365)
+                  {formatHorizonsLabel({ model: effectiveModel, historyDays })}
                 </label>
                 <input
                   id="forecast-horizons-input"
@@ -1246,87 +1231,91 @@ export function CashFlowForecastView({
 
             {forecast && (
               <div className="section-stack" style={{ gap: 14 }}>
-                <div className="btn-row">
-                  {forecast.model?.version && (
-                    <Badge tone="indigo">Version: {forecast.model.version}</Badge>
-                  )}
-                  {forecast.model?.name && <Badge tone="neutral">Model: {forecast.model.name}</Badge>}
-                  {forecast.model?.usesOpenInvoices && (
-                    <Badge tone="teal">Invoice-Aware ML</Badge>
-                  )}
-                  {forecast.model?.openInvoiceCount != null && (
-                    <Badge tone="sky">Open Invoices: {forecast.model.openInvoiceCount}</Badge>
-                  )}
-                  {forecast.model?.activeMembers?.length > 0 && (
-                    <Badge tone="indigo">
-                      Active Members: {forecast.model.activeMembers.join(', ')}
-                    </Badge>
-                  )}
-                </div>
+                {showTechnicalDiagnostics && (
+                  <>
+                    <div className="btn-row">
+                      {forecast.model?.version && (
+                        <Badge tone="indigo">Version: {forecast.model.version}</Badge>
+                      )}
+                      {forecast.model?.name && <Badge tone="neutral">Model: {forecast.model.name}</Badge>}
+                      {forecast.model?.usesOpenInvoices && (
+                        <Badge tone="teal">Invoice-Aware ML</Badge>
+                      )}
+                      {forecast.model?.openInvoiceCount != null && (
+                        <Badge tone="sky">Open Invoices: {forecast.model.openInvoiceCount}</Badge>
+                      )}
+                      {forecast.model?.activeMembers?.length > 0 && (
+                        <Badge tone="indigo">
+                          Active Members: {forecast.model.activeMembers.join(', ')}
+                        </Badge>
+                      )}
+                    </div>
 
-                {(forecast.model?.intervalMethod ||
-                  forecast.model?.minHistoryDays !== undefined ||
-                  forecast.historyDays !== undefined ||
-                  forecast.originDate) && (
-                  <div className="cm2-meta-strip tabular-nums">
-                    {forecast.model?.intervalMethod && (
-                      <span>
-                        Interval: <span className="mono">{forecast.model.intervalMethod}</span>
-                      </span>
+                    {(forecast.model?.intervalMethod ||
+                      forecast.model?.minHistoryDays !== undefined ||
+                      forecast.historyDays !== undefined ||
+                      forecast.originDate) && (
+                      <div className="cm2-meta-strip tabular-nums">
+                        {forecast.model?.intervalMethod && (
+                          <span>
+                            Interval: <span className="mono">{forecast.model.intervalMethod}</span>
+                          </span>
+                        )}
+                        {forecast.model?.minHistoryDays !== undefined && (
+                          <span>Min History: {forecast.model.minHistoryDays}d</span>
+                        )}
+                        {forecast.historyDays !== undefined && (
+                          <span>History Days: {forecast.historyDays}d</span>
+                        )}
+                        {forecast.originDate && (
+                          <span>
+                            Origin: <span className="mono">{forecast.originDate}</span>
+                          </span>
+                        )}
+                      </div>
                     )}
-                    {forecast.model?.minHistoryDays !== undefined && (
-                      <span>Min History: {forecast.model.minHistoryDays}d</span>
-                    )}
-                    {forecast.historyDays !== undefined && (
-                      <span>History Days: {forecast.historyDays}d</span>
-                    )}
-                    {forecast.originDate && (
-                      <span>
-                        Origin: <span className="mono">{forecast.originDate}</span>
-                      </span>
-                    )}
-                  </div>
-                )}
 
-                {forecast.model?.description && (
-                  <p className="card-subtitle" style={{ margin: 0 }}>
-                    {forecast.model.description}
-                  </p>
-                )}
-
-                {ensembleWeightRows.length > 0 && (
-                  <div
-                    className="banner"
-                    style={{
-                      background: '#F8FAFC',
-                      borderColor: '#E2E8F0',
-                      color: 'var(--text-primary)',
-                      padding: '12px 16px',
-                    }}
-                    aria-label="Ensemble Horizon Weights"
-                  >
-                    <div className="banner-content">
-                      <p className="banner-title" style={{ marginBottom: 4 }}>
-                        Ensemble Horizon Weights (Past OOS MAE Inverse-Squared)
+                    {forecast.model?.description && (
+                      <p className="card-subtitle" style={{ margin: 0 }}>
+                        {forecast.model.description}
                       </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {ensembleWeightRows.map((row) => (
-                          <div
-                            key={row.horizon}
-                            className="tabular-nums"
-                            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}
-                          >
-                            <strong className="mono">+{row.horizon}d:</strong>
-                            {row.members.map((m) => (
-                              <Badge key={m.member} tone="neutral">
-                                {m.member}: {m.percentText}
-                              </Badge>
+                    )}
+
+                    {ensembleWeightRows.length > 0 && (
+                      <div
+                        className="banner"
+                        style={{
+                          background: '#F8FAFC',
+                          borderColor: '#E2E8F0',
+                          color: 'var(--text-primary)',
+                          padding: '12px 16px',
+                        }}
+                        aria-label="Ensemble Horizon Weights"
+                      >
+                        <div className="banner-content">
+                          <p className="banner-title" style={{ marginBottom: 4 }}>
+                            Ensemble Horizon Weights (Past OOS MAE Inverse-Squared)
+                          </p>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            {ensembleWeightRows.map((row) => (
+                              <div
+                                key={row.horizon}
+                                className="tabular-nums"
+                                style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}
+                              >
+                                <strong className="mono">+{row.horizon}d:</strong>
+                                {row.members.map((m) => (
+                                  <Badge key={m.member} tone="neutral">
+                                    {m.member}: {m.percentText}
+                                  </Badge>
+                                ))}
+                              </div>
                             ))}
                           </div>
-                        ))}
+                        </div>
                       </div>
-                    </div>
-                  </div>
+                    )}
+                  </>
                 )}
 
                 <div className="kpi-grid">
@@ -1349,14 +1338,18 @@ export function CashFlowForecastView({
                           {formatMoneyDisplay(item.predictedClosingBalance, fcCurrency)}
                         </span>
                         <span className="kpi-meta tabular-nums">
-                          80% CI: {formatMoneyDisplay(item.interval80?.lower, fcCurrency)} →{' '}
+                          {showTechnicalDiagnostics ? '80% CI:' : 'Likely range (80%):'}{' '}
+                          {formatMoneyDisplay(item.interval80?.lower, fcCurrency)} →{' '}
                           {formatMoneyDisplay(item.interval80?.upper, fcCurrency)}
                         </span>
                         <span className="kpi-meta tabular-nums">
-                          95% CI: {formatMoneyDisplay(item.interval95?.lower, fcCurrency)} →{' '}
+                          {showTechnicalDiagnostics ? '95% CI:' : 'Conservative range (95%):'}{' '}
+                          {formatMoneyDisplay(item.interval95?.lower, fcCurrency)} →{' '}
                           {formatMoneyDisplay(item.interval95?.upper, fcCurrency)}
                         </span>
-                        <span className="kpi-meta">Residual count: {item.residualCount}</span>
+                        {showTechnicalDiagnostics && (
+                          <span className="kpi-meta">Residual count: {item.residualCount}</span>
+                        )}
                       </div>
                     );
                   })}

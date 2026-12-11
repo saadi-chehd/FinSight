@@ -29,24 +29,40 @@ import {
   subtractMoneyStrings,
   sumMoneyStrings,
 } from '../utils/money';
+import {
+  canViewTechnicalDiagnostics,
+  formatHorizonsLabel,
+  getMaxSupportedHorizon,
+  isDemoUser,
+  validateHorizonsInput,
+} from '../utils/forecastLimits';
+
+const HORIZON_PRESETS = ['7,30', '7,14,30', '7,30,60'];
 
 export function OverviewScreen({
+  user,
   sme,
   params,
   onOpenOpeningSheet,
   onApplyFs1Preset,
   fs1Preset,
 }) {
-  const [cashFlowReport, setCashFlowReport] = useState(null);
+  const [cashFlowState, setCashFlowState] = useState({ key: null, data: null });
   const [cashFlowLoading, setCashFlowLoading] = useState(false);
   const [cashFlowError, setCashFlowError] = useState(null);
   const [cashFlowNonce, setCashFlowNonce] = useState(0);
 
   const [model, setModel] = useState('ensemble_ml');
-  const [forecast, setForecast] = useState(null);
+  const [horizons, setHorizons] = useState('7,30');
+  const [horizonsError, setHorizonsError] = useState(null);
+  const [forecastState, setForecastState] = useState({ key: null, data: null });
   const [forecastLoading, setForecastLoading] = useState(false);
   const [forecastError, setForecastError] = useState(null);
   const [forecastNonce, setForecastNonce] = useState(0);
+
+  const showTechnicalDiagnostics = canViewTechnicalDiagnostics(user);
+  const demoUser = isDemoUser(user);
+  const effectiveModel = showTechnicalDiagnostics ? model : 'ensemble_ml';
 
   const smeId = sme?.id;
   const openingDate = params?.openingDate;
@@ -54,10 +70,21 @@ export function OverviewScreen({
   const currency = params?.currency || sme?.currency || 'USD';
   const endDate = params?.endDate;
 
+  const requestKey =
+    smeId && openingDate && openingAmount !== undefined && currency && endDate
+      ? `${smeId}|${openingDate}|${openingAmount}|${currency}|${endDate}`
+      : null;
+
+  const cashFlowReport = cashFlowState.key === requestKey ? cashFlowState.data : null;
+  const forecast = forecastState.key === requestKey ? forecastState.data : null;
+
+  const historyDays = forecast?.historyDays ?? (cashFlowReport?.days?.length || null);
+  const maxSupportedHorizon = getMaxSupportedHorizon(effectiveModel, historyDays);
+
   // Fetch deterministic daily cash-flow report independently.
   useEffect(() => {
-    if (!smeId || !openingDate || openingAmount === undefined || !currency || !endDate) {
-      setCashFlowReport(null);
+    if (!requestKey) {
+      setCashFlowState({ key: null, data: null });
       setCashFlowError(null);
       setCashFlowLoading(false);
       return undefined;
@@ -70,13 +97,13 @@ export function OverviewScreen({
     getCashFlow(smeId, { openingDate, openingAmount, currency, endDate }, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) {
-          setCashFlowReport(data);
+          setCashFlowState({ key: requestKey, data });
         }
       })
       .catch((err) => {
         if (!controller.signal.aborted && err?.name !== 'AbortError') {
           setCashFlowError(err);
-          setCashFlowReport(null);
+          setCashFlowState({ key: requestKey, data: null });
         }
       })
       .finally(() => {
@@ -86,35 +113,53 @@ export function OverviewScreen({
       });
 
     return () => controller.abort();
-  }, [smeId, openingDate, openingAmount, currency, endDate, cashFlowNonce]);
+  }, [requestKey, smeId, openingDate, openingAmount, currency, endDate, cashFlowNonce]);
 
   // Fetch conditional forecast independently so 503/422 errors never block cash flow.
   useEffect(() => {
-    if (!smeId || !openingDate || openingAmount === undefined || !currency || !endDate) {
-      setForecast(null);
+    if (!requestKey) {
+      setForecastState({ key: null, data: null });
       setForecastError(null);
       setForecastLoading(false);
       return undefined;
     }
 
+    const horizonCheck = validateHorizonsInput(horizons, {
+      model: effectiveModel,
+      historyDays,
+    });
+    if (!horizonCheck.valid) {
+      setHorizonsError(horizonCheck.error);
+      setForecastLoading(false);
+      return undefined;
+    }
+
+    setHorizonsError(null);
     const controller = new AbortController();
     setForecastLoading(true);
     setForecastError(null);
 
     getForecast(
       smeId,
-      { openingDate, openingAmount, currency, endDate, horizons: '7,30', model },
+      {
+        openingDate,
+        openingAmount,
+        currency,
+        endDate,
+        horizons: horizonCheck.normalized,
+        model: effectiveModel,
+      },
       controller.signal,
     )
       .then((data) => {
         if (!controller.signal.aborted) {
-          setForecast(data);
+          setForecastState({ key: requestKey, data });
         }
       })
       .catch((err) => {
         if (!controller.signal.aborted && err?.name !== 'AbortError') {
           setForecastError(err);
-          setForecast(null);
+          setForecastState({ key: requestKey, data: null });
         }
       })
       .finally(() => {
@@ -124,7 +169,33 @@ export function OverviewScreen({
       });
 
     return () => controller.abort();
-  }, [smeId, openingDate, openingAmount, currency, endDate, model, forecastNonce]);
+  }, [
+    requestKey,
+    smeId,
+    openingDate,
+    openingAmount,
+    currency,
+    endDate,
+    horizons,
+    effectiveModel,
+    forecastNonce,
+  ]);
+
+  const handleSelectHorizonsPreset = useCallback(
+    (preset) => {
+      const check = validateHorizonsInput(preset, {
+        model: effectiveModel,
+        historyDays,
+      });
+      if (!check.valid) {
+        setHorizonsError(check.error);
+        return;
+      }
+      setHorizonsError(null);
+      setHorizons(check.normalized);
+    },
+    [effectiveModel, historyDays],
+  );
 
   const handleRefreshAll = useCallback(() => {
     setCashFlowNonce((n) => n + 1);
@@ -208,9 +279,9 @@ export function OverviewScreen({
           </View>
           <Text style={styles.emptyTitle}>Explicit Opening Cash Required</Text>
           <Text style={styles.emptyBody}>
-            Enter an explicit opening balance, currency, and date window to compute daily
-            cash-flow balances and conditional CM2 forecasts. Opening cash is never silently
-            defaulted to 0.00.
+            {showTechnicalDiagnostics
+              ? 'Enter an explicit opening balance, currency, and date window to compute daily cash-flow balances and conditional CM2 forecasts. Opening cash is never silently defaulted to 0.00.'
+              : 'Enter an explicit opening balance, currency, and date window to compute daily cash-flow balances and conditional forecasts. Opening cash is never silently defaulted to 0.00.'}
           </Text>
 
           <View style={styles.emptyActions}>
@@ -416,7 +487,7 @@ export function OverviewScreen({
         </>
       )}
 
-      {/* CM2 Forecast Card (Independent of Cash-Flow Errors) */}
+      {/* Forecast / Cash-Flow Outlook Card (Independent of Cash-Flow Errors) */}
       <GlassCard tone="default" padding={16}>
         <View style={styles.forecastHeader}>
           <View style={styles.forecastTitleWrap}>
@@ -424,10 +495,17 @@ export function OverviewScreen({
               <View style={styles.forecastIconBox}>
                 <Ionicons name="analytics-outline" size={16} color={COLORS.cobalt} />
               </View>
-              <Text style={TYPOGRAPHY.h3}>CM2 Conditional Forecast</Text>
+              <Text style={TYPOGRAPHY.h3}>
+                {showTechnicalDiagnostics ? 'CM2 Conditional Forecast' : 'Cash-Flow Outlook'}
+              </Text>
+              {showTechnicalDiagnostics && demoUser ? (
+                <Badge tone="cobalt" label="Demo / Technical View" />
+              ) : null}
             </View>
             <Text style={styles.forecastSub}>
-              Conformal 80% & 95% intervals from daily closing cash
+              {showTechnicalDiagnostics
+                ? 'Conformal 80% & 95% intervals from daily closing cash'
+                : 'Expected balance & likely ranges from your daily cash history'}
             </Text>
           </View>
 
@@ -449,33 +527,87 @@ export function OverviewScreen({
           </Pressable>
         </View>
 
-        {/* Horizontal scrollable model picker chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.modelStrip}
-        >
-          {FORECAST_MODELS.map((m) => {
-            const active = model === m.id;
-            return (
-              <Pressable
-                key={m.id}
-                style={({ pressed }) => [
-                  styles.modelChip,
-                  active && styles.modelChipActive,
-                  pressed && styles.btnPressed,
-                ]}
-                onPress={() => setModel(m.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-              >
-                <Text style={[styles.modelChipText, active && styles.modelChipTextActive]}>
-                  {m.shortLabel}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        {/* Horizon preset selector + dynamic guidance */}
+        <View style={styles.horizonPickerSection}>
+          <View style={styles.horizonPickerHeader}>
+            <Text style={styles.horizonPickerLabel}>Forecast Horizons</Text>
+            <Text style={styles.horizonGuidanceText}>
+              {maxSupportedHorizon != null && maxSupportedHorizon > 0
+                ? `Horizons 1–${maxSupportedHorizon}d · 7–90d recommended`
+                : formatHorizonsLabel({ model: effectiveModel, historyDays })}
+            </Text>
+          </View>
+
+          <View style={styles.horizonPresetRow}>
+            {HORIZON_PRESETS.map((preset) => {
+              const active = horizons === preset;
+              const presetLabel = preset
+                .split(',')
+                .map((d) => `${d}d`)
+                .join(' · ');
+              return (
+                <Pressable
+                  key={preset}
+                  style={({ pressed }) => [
+                    styles.horizonChip,
+                    active && styles.horizonChipActive,
+                    pressed && styles.btnPressed,
+                  ]}
+                  onPress={() => handleSelectHorizonsPreset(preset)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`Horizons ${preset}`}
+                >
+                  <Text
+                    style={[
+                      styles.horizonChipText,
+                      active && styles.horizonChipTextActive,
+                    ]}
+                  >
+                    {presetLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {horizonsError ? (
+            <View style={styles.horizonsErrorBanner}>
+              <Ionicons name="alert-circle-outline" size={15} color={COLORS.warning} />
+              <Text style={styles.horizonsErrorText}>{horizonsError}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* Horizontal scrollable model picker chips (technical/demo users only) */}
+        {showTechnicalDiagnostics ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.modelStrip}
+          >
+            {FORECAST_MODELS.map((m) => {
+              const active = model === m.id;
+              return (
+                <Pressable
+                  key={m.id}
+                  style={({ pressed }) => [
+                    styles.modelChip,
+                    active && styles.modelChipActive,
+                    pressed && styles.btnPressed,
+                  ]}
+                  onPress={() => setModel(m.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.modelChipText, active && styles.modelChipTextActive]}>
+                    {m.shortLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
 
         {forecastLoading && !forecast && (
           <View style={styles.forecastLoadingBox}>
@@ -506,27 +638,36 @@ export function OverviewScreen({
 
         {forecast && (
           <View style={styles.forecastBody}>
-            {/* Model capability & provenance pills */}
-            <View style={styles.badgeRow}>
-              {Boolean(forecast.model?.version) && (
-                <Badge tone="cobalt" label={forecast.model.version} />
-              )}
-              {Boolean(forecast.model?.usesOpenInvoices) && (
-                <Badge tone="emerald" label="Invoice-Aware ML" />
-              )}
-              {forecast.model?.openInvoiceCount != null && (
-                <Badge
-                  tone="neutral"
-                  label={`Open Invoices: ${forecast.model.openInvoiceCount}`}
-                />
-              )}
-              {forecast.historyDays != null && (
-                <Badge tone="neutral" label={`${forecast.historyDays}d history`} />
-              )}
-            </View>
+            {/* Model capability & provenance pills (technical/demo users only) */}
+            {showTechnicalDiagnostics ? (
+              <View style={styles.badgeRow}>
+                {Boolean(forecast.model?.version) && (
+                  <Badge tone="cobalt" label={forecast.model.version} />
+                )}
+                {Boolean(forecast.model?.usesOpenInvoices) && (
+                  <Badge tone="emerald" label="Invoice-Aware ML" />
+                )}
+                {forecast.model?.openInvoiceCount != null && (
+                  <Badge
+                    tone="neutral"
+                    label={`Open Invoices: ${forecast.model.openInvoiceCount}`}
+                  />
+                )}
+                {Array.isArray(forecast.model?.activeMembers) &&
+                  forecast.model.activeMembers.length > 0 && (
+                    <Badge
+                      tone="neutral"
+                      label={`Active Members: ${forecast.model.activeMembers.length}`}
+                    />
+                  )}
+                {forecast.historyDays != null && (
+                  <Badge tone="neutral" label={`${forecast.historyDays}d history`} />
+                )}
+              </View>
+            ) : null}
 
-            {/* Compact ensemble weights */}
-            {ensembleWeightRows.length > 0 && (
+            {/* Compact ensemble weights (technical/demo users only) */}
+            {showTechnicalDiagnostics && ensembleWeightRows.length > 0 && (
               <GlassCard tone="inset" padding={12}>
                 <Text style={styles.weightsTitle}>Ensemble Weights</Text>
                 {ensembleWeightRows.map((row) => (
@@ -540,7 +681,7 @@ export function OverviewScreen({
               </GlassCard>
             )}
 
-            {/* 7-day & 30-day Horizon Cards */}
+            {/* Horizon Cards */}
             <View style={styles.horizonList}>
               {sortedForecasts.map((item) => {
                 const fcCurrency = forecast.currency || reportCurrency;
@@ -551,21 +692,34 @@ export function OverviewScreen({
                         <Text style={styles.horizonLabel}>+{item.horizonDays} Day Horizon</Text>
                         <Text style={styles.horizonDate}>{item.targetDate}</Text>
                       </View>
-                      <Text style={styles.horizonPoint}>
-                        {formatMoneyDisplay(item.predictedClosingBalance, fcCurrency)}
-                      </Text>
+                      {showTechnicalDiagnostics ? (
+                        <Text style={styles.horizonPoint}>
+                          {formatMoneyDisplay(item.predictedClosingBalance, fcCurrency)}
+                        </Text>
+                      ) : (
+                        <View style={styles.horizonPointCol}>
+                          <Text style={styles.horizonPointLabel}>Expected Balance</Text>
+                          <Text style={styles.horizonPoint}>
+                            {formatMoneyDisplay(item.predictedClosingBalance, fcCurrency)}
+                          </Text>
+                        </View>
+                      )}
                     </View>
 
                     <View style={styles.intervalRows}>
                       <View style={styles.intervalRow}>
-                        <Text style={styles.intervalTag}>80% CI</Text>
+                        <Text style={styles.intervalTag}>
+                          {showTechnicalDiagnostics ? '80% CI' : 'Likely Range (80%)'}
+                        </Text>
                         <Text style={styles.intervalRange}>
                           {formatMoneyDisplay(item.interval80?.lower, fcCurrency)} →{' '}
                           {formatMoneyDisplay(item.interval80?.upper, fcCurrency)}
                         </Text>
                       </View>
                       <View style={styles.intervalRow}>
-                        <Text style={styles.intervalTag}>95% CI</Text>
+                        <Text style={styles.intervalTag}>
+                          {showTechnicalDiagnostics ? '95% CI' : 'Conservative Range (95%)'}
+                        </Text>
                         <Text style={styles.intervalRange}>
                           {formatMoneyDisplay(item.interval95?.lower, fcCurrency)} →{' '}
                           {formatMoneyDisplay(item.interval95?.upper, fcCurrency)}
@@ -786,6 +940,7 @@ const styles = StyleSheet.create({
   },
   forecastTitleRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
     marginBottom: 2,
@@ -815,7 +970,76 @@ const styles = StyleSheet.create({
   },
   modelStrip: {
     gap: 8,
-    paddingVertical: SPACING.md,
+    paddingBottom: SPACING.md,
+  },
+  horizonPickerSection: {
+    marginTop: SPACING.md,
+    marginBottom: SPACING.sm,
+    gap: SPACING.xs,
+  },
+  horizonPickerHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+  },
+  horizonPickerLabel: {
+    ...TYPOGRAPHY.label,
+    fontSize: 10.5,
+  },
+  horizonGuidanceText: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 11.5,
+    color: COLORS.textMuted,
+  },
+  horizonPresetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingTop: 2,
+  },
+  horizonChip: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  horizonChipActive: {
+    backgroundColor: COLORS.cobaltSoft,
+    borderColor: COLORS.cobaltBorder,
+  },
+  horizonChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  horizonChipTextActive: {
+    color: COLORS.cobalt,
+    fontWeight: '700',
+  },
+  horizonsErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.warningSoft,
+    borderWidth: 1,
+    borderColor: COLORS.warningBorder,
+  },
+  horizonsErrorText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 16,
+    color: COLORS.warningInk,
+    fontWeight: '500',
   },
   modelChip: {
     minHeight: 44,
@@ -898,6 +1122,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textMuted,
     marginTop: 2,
+  },
+  horizonPointCol: {
+    alignItems: 'flex-end',
+  },
+  horizonPointLabel: {
+    ...TYPOGRAPHY.label,
+    fontSize: 10,
+    marginBottom: 2,
   },
   horizonPoint: {
     fontSize: 19,

@@ -393,6 +393,7 @@ export default function App() {
         <View style={styles.screenArea}>
           {activeTab === 'Overview' && (
             <OverviewScreen
+              user={user}
               sme={selectedSme}
               params={committedParams}
               onOpenOpeningSheet={() => setOpeningSheetVisible(true)}

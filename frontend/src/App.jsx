@@ -34,6 +34,7 @@ import { BankPilotView } from './components/BankPilotView';
 import { WelcomePage } from './components/WelcomePage';
 import { AuthPage } from './components/AuthPage';
 import { getFs1PresetForSme, SUPPORTED_CURRENCIES, validateOpeningParams } from './utils/money';
+import { canViewTechnicalDiagnostics } from './utils/forecastLimits';
 
 const EMPTY_DRAFT = (currency = 'USD') => ({
   openingDate: '',
@@ -416,7 +417,9 @@ export function App() {
             }
           : {
               title: 'Cash Flow & Forecast Overview',
-              subtitle: 'Deterministic daily closing cash roll-forward & CM2 conformal forecast intervals',
+              subtitle: canViewTechnicalDiagnostics(currentUser)
+                ? 'Deterministic daily closing cash roll-forward & CM2 conformal forecast intervals'
+                : 'Daily closing cash roll-forward & forward cash-flow outlook',
             };
 
   return (
@@ -811,6 +814,7 @@ export function App() {
                     <CashFlowForecastView
                       sme={selectedSme}
                       params={committedParams}
+                      user={currentUser}
                       onNavigateTab={setActiveTab}
                       onApplyFs1Preset={fs1Preset ? handleApplyFs1Preset : null}
                       fs1Preset={fs1Preset}
