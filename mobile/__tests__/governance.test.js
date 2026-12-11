@@ -162,13 +162,16 @@ describe('FinSight & BankPilot Mobile Governance Guardrails', () => {
     }
   });
 
-  test('BankPilotScreen source code contains zero prohibited credit-scoring phrases', () => {
-    const screenSource = fs.readFileSync(
-      path.resolve(__dirname, '../src/screens/BankPilotScreen.js'),
-      'utf8',
-    );
-    for (const pattern of PROHIBITED_BANKPILOT_PATTERNS) {
-      expect(screenSource).not.toMatch(pattern);
+  test('BankPilotScreen and BankPilotCopilotCard source code contain zero prohibited credit-scoring phrases', () => {
+    const files = [
+      '../src/screens/BankPilotScreen.js',
+      '../src/components/BankPilotCopilotCard.js',
+    ];
+    for (const relPath of files) {
+      const source = fs.readFileSync(path.resolve(__dirname, relPath), 'utf8');
+      for (const pattern of [...PROHIBITED_BANKPILOT_PATTERNS, /creditworthiness/i]) {
+        expect(source).not.toMatch(pattern);
+      }
     }
   });
 });

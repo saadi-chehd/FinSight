@@ -33,6 +33,7 @@ import {
   validateOpeningParams,
 } from '../utils/money';
 import Badge from '../components/Badge';
+import BankPilotCopilotCard from '../components/BankPilotCopilotCard';
 import GlassCard from '../components/GlassCard';
 
 export { buildMarkdownBrief };
@@ -60,6 +61,7 @@ export function BankPilotScreen({
   const [dossierSmeId, setDossierSmeId] = useState(null);
   const [checklistBySme, setChecklistBySme] = useState({});
   const [notesBySme, setNotesBySme] = useState({});
+  const [copilotBySme, setCopilotBySme] = useState({});
 
   const selectedModelMeta = useMemo(
     () => FORECAST_MODELS.find((m) => m.id === selectedModel) || FORECAST_MODELS[0],
@@ -294,12 +296,30 @@ export function BankPilotScreen({
     [dossierAnalysis],
   );
   const dossierDraft = dossierSme ? getDraftForSme(dossierSme.id) : EMPTY_ROW_DRAFT;
+  const dossierCopilotParams = useMemo(() => {
+    if (!dossierSme) return null;
+    if (dossierAnalysis?.params) return dossierAnalysis.params;
+    const check = validateOpeningParams({
+      openingDate: dossierDraft.openingDate,
+      openingAmount: dossierDraft.openingAmount,
+      currency: dossierSme.currency,
+      endDate: dossierDraft.endDate,
+    });
+    return check.valid ? check.normalized : null;
+  }, [dossierSme, dossierAnalysis, dossierDraft]);
   const dossierChecklist = dossierSme ? checklistBySme[dossierSme.id] || {} : {};
   const dossierNotes = dossierSme ? notesBySme[dossierSme.id] || '' : '';
   const dossierForecastModel = dossierAnalysis?.forecast?.model || null;
   const dossierEnsembleSummary = formatEnsembleWeightsSummary(
     dossierForecastModel?.ensembleWeights,
   );
+
+  const updateCopilotState = useCallback((smeId, updater) => {
+    setCopilotBySme((prev) => ({
+      ...prev,
+      [smeId]: typeof updater === 'function' ? updater(prev[smeId]) : updater,
+    }));
+  }, []);
 
   const toggleChecklistItem = (smeId, itemId) => {
     setChecklistBySme((prev) => ({
@@ -894,6 +914,15 @@ export function BankPilotScreen({
                     </View>
                   </GlassCard>
                 )}
+
+                {/* AI Analyst Copilot */}
+                <BankPilotCopilotCard
+                  sme={dossierSme}
+                  params={dossierCopilotParams}
+                  selectedModel={selectedModel}
+                  copilotState={copilotBySme[dossierSme.id]}
+                  onUpdateState={updateCopilotState}
+                />
 
                 {/* Full Calculation Provenance */}
                 <GlassCard>

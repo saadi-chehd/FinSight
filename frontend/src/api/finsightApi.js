@@ -91,6 +91,9 @@ export const CASH_FLOW_DISCLAIMER =
 export const BANKPILOT_GOVERNANCE_STATEMENT =
   'Human-Governed Review Boundary: BankPilot surfaces audited cash-flow indicators, invoice aging, and conditional forecasts for human analyst review only. It never computes an automated credit score, default probability, risk grade, or lending approval.';
 
+export const BANKPILOT_COPILOT_ADVISORY_NOTICE =
+  'Advisory review copilot grounded in verified ledger evidence and conditional estimates. Human analysts retain full decision accountability.';
+
 const AUTH_TOKEN_KEY = 'finsight_auth_token';
 let memoryAuthToken = null;
 let onUnauthorizedHandler = null;
@@ -355,4 +358,16 @@ export function getForecast(
   if (horizons) qs.set('horizons', horizons);
   if (model) qs.set('model', model);
   return requestJson(`/api/smes/${encodeURIComponent(smeId)}/forecast?${qs.toString()}`, { signal });
+}
+
+export function chatBankPilotCopilot(
+  smeId,
+  { openingDate, openingAmount, currency, endDate, model = 'ensemble_ml', messages },
+  signal,
+) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/bankpilot/chat`, {
+    method: 'POST',
+    body: { openingDate, openingAmount, currency, endDate, model, messages },
+    signal,
+  });
 }

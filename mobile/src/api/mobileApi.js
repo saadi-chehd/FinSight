@@ -486,3 +486,15 @@ export function getForecast(
   if (model) qs.set('model', model);
   return requestJson(`/api/smes/${encodeURIComponent(smeId)}/forecast?${qs.toString()}`, { signal });
 }
+
+export function chatBankPilotCopilot(
+  smeId,
+  { openingDate, openingAmount, currency, endDate, model = 'ensemble_ml', messages },
+  signal,
+) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/bankpilot/chat`, {
+    method: 'POST',
+    body: { openingDate, openingAmount, currency, endDate, model, messages },
+    signal,
+  });
+}

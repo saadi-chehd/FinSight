@@ -36,6 +36,7 @@ import {
   LoadingSkeleton,
   SyntheticProvenanceBanner,
 } from './Common';
+import { BankPilotCopilot } from './BankPilotCopilot';
 
 const EMPTY_ROW_DRAFT = {
   openingDate: '',
@@ -278,6 +279,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
   const [dossierSmeId, setDossierSmeId] = useState(null);
   const [checklistBySme, setChecklistBySme] = useState({});
   const [notesBySme, setNotesBySme] = useState({});
+  const [copilotBySme, setCopilotBySme] = useState({});
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const selectedModelMeta = useMemo(
@@ -515,10 +517,35 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
   const dossierDraft = dossierSme ? getDraftForSme(dossierSme.id) : EMPTY_ROW_DRAFT;
   const dossierChecklist = dossierSme ? checklistBySme[dossierSme.id] || {} : {};
   const dossierNotes = dossierSme ? notesBySme[dossierSme.id] || '' : '';
+  const dossierCopilotConversation = dossierSme ? copilotBySme[dossierSme.id] || [] : [];
+  const dossierCopilotParams = useMemo(() => {
+    if (!dossierSme) return null;
+    if (dossierAnalysis?.params) {
+      return dossierAnalysis.params;
+    }
+    const check = validateOpeningParams({
+      openingDate: dossierDraft.openingDate,
+      openingAmount: dossierDraft.openingAmount,
+      currency: dossierSme.currency,
+      endDate: dossierDraft.endDate,
+    });
+    return check.valid ? check.normalized : null;
+  }, [dossierSme, dossierAnalysis, dossierDraft]);
   const dossierForecastModel = dossierAnalysis?.forecast?.model || null;
   const dossierEnsembleSummary = formatEnsembleWeightsSummary(
     dossierForecastModel?.ensembleWeights,
   );
+
+  const updateCopilotConversation = useCallback((smeId, updater) => {
+    setCopilotBySme((prev) => {
+      const current = prev[smeId] || [];
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return {
+        ...prev,
+        [smeId]: Array.isArray(next) ? next : [],
+      };
+    });
+  }, []);
 
   const toggleChecklistItem = (smeId, itemId) => {
     setChecklistBySme((prev) => ({
@@ -1157,6 +1184,16 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
               </div>
             </div>
           )}
+
+          <BankPilotCopilot
+            sme={dossierSme}
+            params={dossierCopilotParams}
+            model={selectedModel}
+            conversation={dossierCopilotConversation}
+            onUpdateConversation={(updater) =>
+              updateCopilotConversation(dossierSme.id, updater)
+            }
+          />
 
           <details open className="dossier-disclosure">
             <summary className="dossier-disclosure-summary">

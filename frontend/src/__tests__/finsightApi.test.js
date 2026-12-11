@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiClientError,
   FORECAST_MODELS,
+  chatBankPilotCopilot,
   clearAuthToken,
   createScenario,
   demoLogin,
@@ -126,6 +127,67 @@ describe('finsightApi endpoints and error handling', () => {
       '/api/smes/1/forecast?openingDate=2024-01-01&openingAmount=5000.00&currency=USD&endDate=2024-12-31&horizons=7%2C30&model=drift_calendar',
     );
     expect(init.method).toBe('GET');
+  });
+
+  it('calls chatBankPilotCopilot with POST, Bearer token, and exact JSON contract', async () => {
+    setAuthToken('jwt-copilot-1');
+    const mockResponse = {
+      smeId: 1,
+      smeName: 'SYNTHETIC FS1-20261018-A Fictional Retail',
+      currency: 'USD',
+      reply: 'Review overdue receivables and minimum cash dates.',
+      recommendedNextSteps: ['Inspect INV-101 ($1,200.00)'],
+      citedEvidence: {
+        openingDate: '2024-01-01',
+        openingAmount: '5000.00',
+        endDate: '2025-12-31',
+        endingCash: '96934.82',
+        minCash: '4140.34',
+        minCashDate: '2024-01-29',
+        liquidityWarningCount: 0,
+        overdueReceivablesCount: 1,
+        overdueReceivablesAmount: '1200.00',
+        overduePayablesCount: 0,
+        overduePayablesAmount: '0.00',
+        statusMismatchCount: 0,
+        topOverdueInvoices: [],
+        forecastModel: 'ensemble_ml',
+        forecast7d: '98172.44',
+        forecast30d: '101404.40',
+        forecast30dLower95: '94200.00',
+      },
+      engineMode: 'GEMINI_AI',
+      advisoryNotice:
+        'Advisory review copilot grounded in verified ledger evidence and conditional estimates. Human analysts retain full decision accountability.',
+    };
+    const fetchMock = vi.fn().mockResolvedValue(mockJsonResponse(mockResponse));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const payload = {
+      openingDate: '2024-01-01',
+      openingAmount: '5000.00',
+      currency: 'USD',
+      endDate: '2025-12-31',
+      messages: [{ role: 'user', content: 'What should I check next for this SME?' }],
+    };
+
+    const res = await chatBankPilotCopilot(1, payload);
+
+    expect(res).toEqual(mockResponse);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/smes/1/bankpilot/chat');
+    expect(init.method).toBe('POST');
+    expect(init.headers['Content-Type']).toBe('application/json');
+    expect(init.headers.Authorization).toBe('Bearer jwt-copilot-1');
+    expect(JSON.parse(init.body)).toEqual({
+      openingDate: '2024-01-01',
+      openingAmount: '5000.00',
+      currency: 'USD',
+      endDate: '2025-12-31',
+      model: 'ensemble_ml',
+      messages: [{ role: 'user', content: 'What should I check next for this SME?' }],
+    });
   });
 
   it.each([

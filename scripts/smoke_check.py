@@ -6,6 +6,7 @@ from decimal import Decimal
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
@@ -113,6 +114,23 @@ def main():
         assert unauth_err.get("status") == 401, unauth_err
         print("PASS: GET /api/smes without token -> 401", flush=True)
 
+        unauth_copilot_err = request_json(
+            opener,
+            f"http://127.0.0.1:{backend_port}/api/smes/1/bankpilot/chat",
+            method="POST",
+            payload={
+                "openingDate": "2024-01-01",
+                "openingAmount": "5000.00",
+                "currency": "USD",
+                "endDate": "2025-12-31",
+                "model": "ensemble_ml",
+                "messages": [{"role": "user", "content": "What should I check next for this SME?"}],
+            },
+            expected_status=401,
+        )
+        assert unauth_copilot_err.get("status") == 401, unauth_copilot_err
+        print("PASS: POST /api/smes/1/bankpilot/chat without token -> 401", flush=True)
+
         demo_auth = request_json(
             opener,
             f"http://127.0.0.1:{backend_port}/api/auth/demo",
@@ -194,6 +212,40 @@ def main():
             assert live_ml_forecast.get("model", {}).get("version") == "CM2", live_ml_forecast
             assert live_ml_forecast.get("model", {}).get("usesOpenInvoices") is True, live_ml_forecast
             print(f"PASS: Live Java -> Python CM2 ensemble_ml forecast for SME {sme['id']}", flush=True)
+
+            copilot_resp = request_json(
+                opener,
+                f"http://127.0.0.1:{backend_port}/api/smes/{sme['id']}/bankpilot/chat",
+                method="POST",
+                payload={
+                    "openingDate": "2024-01-01",
+                    "openingAmount": "5000.00",
+                    "currency": sme["currency"],
+                    "endDate": "2025-12-31",
+                    "model": "ensemble_ml",
+                    "messages": [{"role": "user", "content": "What should I check next for this SME?"}],
+                },
+                expected_status=200,
+                headers=auth_headers,
+            )
+            assert copilot_resp.get("smeId") == sme["id"], copilot_resp
+            assert copilot_resp.get("smeName"), copilot_resp
+            assert copilot_resp.get("reply"), copilot_resp
+            assert isinstance(copilot_resp.get("recommendedNextSteps"), list) and copilot_resp["recommendedNextSteps"], copilot_resp
+            assert isinstance(copilot_resp.get("citedEvidence"), dict), copilot_resp
+            assert copilot_resp.get("engineMode") in ("GEMINI_AI", "DETERMINISTIC_COPILOT"), copilot_resp
+            expected_notice = (
+                "Advisory review copilot grounded in verified ledger evidence and conditional estimates. "
+                "Human analysts retain full decision accountability."
+            )
+            assert copilot_resp.get("advisoryNotice") == expected_notice, copilot_resp
+            serialized_copilot = json.dumps(copilot_resp)
+            prohibited = re.compile(
+                r"credit\s*score|risk\s*grade|default\s*probability|loan\s*approval|creditworthiness|auto[-\s]?approve",
+                re.IGNORECASE,
+            )
+            assert not prohibited.search(serialized_copilot), f"Prohibited phrase in copilot response: {serialized_copilot}"
+            print(f"PASS: BankPilot copilot chat for SME {sme['id']} ({copilot_resp['engineMode']})", flush=True)
         else:
             py_forecast = request_json(
                 opener,
