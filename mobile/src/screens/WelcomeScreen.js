@@ -8,39 +8,57 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADII, SPACING, TYPOGRAPHY, tabularNums } from '../theme';
+import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, tabularNums } from '../theme';
 import GlassCard from '../components/GlassCard';
 import Badge from '../components/Badge';
 
 const HIGHLIGHTS = [
   {
     id: 'cm2',
-    tone: 'mint',
+    accent: 'emerald',
     badge: '-52.32%',
-    badgeTone: 'mint',
+    badgeTone: 'emerald',
     icon: 'trending-up-outline',
     title: '30-Day CM2 ML Accuracy',
     subtitle: 'Invoice-aware ensemble reduces 30d cash forecast error by 52.32% over baseline.',
   },
   {
     id: 'conformal',
-    tone: 'indigo',
+    accent: 'cobalt',
     badge: '80% / 95%',
-    badgeTone: 'indigo',
+    badgeTone: 'cobalt',
     icon: 'analytics-outline',
     title: 'Conformal Intervals & Scenarios',
     subtitle: 'Calibrated uncertainty bounds paired with deterministic baseline vs. what-if simulations.',
   },
   {
     id: 'bankpilot',
-    tone: 'amber',
+    accent: 'warning',
     badge: 'Human-Governed',
-    badgeTone: 'amber',
+    badgeTone: 'warning',
     icon: 'shield-checkmark-outline',
     title: 'Governed BankPilot',
     subtitle: 'Audited cash-flow indicators and aging dossier with zero automated credit scores.',
   },
 ];
+
+const ACCENT_ICON_MAP = {
+  emerald: {
+    bg: COLORS.emeraldSoft,
+    border: COLORS.emeraldBorder,
+    icon: COLORS.emerald,
+  },
+  cobalt: {
+    bg: COLORS.cobaltSoft,
+    border: COLORS.cobaltBorder,
+    icon: COLORS.cobalt,
+  },
+  warning: {
+    bg: COLORS.warningSoft,
+    border: COLORS.warningBorder,
+    icon: COLORS.warning,
+  },
+};
 
 export function WelcomeScreen({
   onSignIn,
@@ -51,15 +69,12 @@ export function WelcomeScreen({
 }) {
   return (
     <View style={styles.root}>
-      <View style={styles.glowMint} pointerEvents="none" />
-      <View style={styles.glowIndigo} pointerEvents="none" />
-
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.heroHeader}>
-          <Badge label="FinSight + BankPilot" tone="mint" />
+          <Badge label="FinSight + BankPilot" tone="cobalt" />
           <Text style={styles.heroTitle}>
             Deterministic cash clarity, calibrated to the cent.
           </Text>
@@ -69,38 +84,41 @@ export function WelcomeScreen({
         </View>
 
         <View style={styles.cardsStack}>
-          {HIGHLIGHTS.map((item) => (
-            <GlassCard key={item.id} tone={item.tone} padding={16}>
-              <View style={styles.highlightRow}>
-                <View style={styles.highlightLeft}>
-                  <View style={styles.highlightTop}>
-                    <Ionicons
-                      name={item.icon}
-                      size={16}
-                      color={
-                        item.tone === 'mint'
-                          ? COLORS.mint
-                          : item.tone === 'indigo'
-                            ? COLORS.violetLight
-                            : COLORS.amberLight
-                      }
-                    />
-                    <Text style={styles.highlightTitle}>{item.title}</Text>
+          {HIGHLIGHTS.map((item) => {
+            const iconStyle = ACCENT_ICON_MAP[item.accent] || ACCENT_ICON_MAP.cobalt;
+            return (
+              <GlassCard key={item.id} tone="default" padding={16}>
+                <View style={styles.highlightRow}>
+                  <View
+                    style={[
+                      styles.iconBox,
+                      {
+                        backgroundColor: iconStyle.bg,
+                        borderColor: iconStyle.border,
+                      },
+                    ]}
+                  >
+                    <Ionicons name={item.icon} size={18} color={iconStyle.icon} />
                   </View>
-                  <Text style={styles.highlightSubtitle}>{item.subtitle}</Text>
+                  <View style={styles.highlightLeft}>
+                    <View style={styles.highlightTop}>
+                      <Text style={styles.highlightTitle}>{item.title}</Text>
+                      <Badge
+                        label={item.badge}
+                        tone={item.badgeTone}
+                        style={styles.metricBadge}
+                      />
+                    </View>
+                    <Text style={styles.highlightSubtitle}>{item.subtitle}</Text>
+                  </View>
                 </View>
-                <Badge
-                  label={item.badge}
-                  tone={item.badgeTone}
-                  style={styles.metricBadge}
-                />
-              </View>
-            </GlassCard>
-          ))}
+              </GlassCard>
+            );
+          })}
         </View>
 
         {demoError ? (
-          <GlassCard tone="rose" padding={12}>
+          <GlassCard tone="danger" padding={12}>
             <Text style={styles.errorText}>{demoError}</Text>
           </GlassCard>
         ) : null}
@@ -114,7 +132,7 @@ export function WelcomeScreen({
             accessibilityRole="button"
           >
             <Text style={styles.primaryCtaText}>Sign In</Text>
-            <Ionicons name="arrow-forward" size={18} color="#042F2E" />
+            <Ionicons name="arrow-forward" size={18} color={COLORS.white} />
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -135,10 +153,10 @@ export function WelcomeScreen({
             accessibilityRole="button"
           >
             {demoLoading ? (
-              <ActivityIndicator size="small" color={COLORS.violetLight} />
+              <ActivityIndicator size="small" color={COLORS.cobalt} />
             ) : (
               <>
-                <Ionicons name="flash-outline" size={17} color={COLORS.violetLight} />
+                <Ionicons name="flash-outline" size={17} color={COLORS.cobalt} />
                 <Text style={styles.demoCtaText}>Try Demo (SME Owner)</Text>
               </>
             )}
@@ -153,24 +171,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,
-  },
-  glowMint: {
-    position: 'absolute',
-    top: -80,
-    left: -60,
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    backgroundColor: 'rgba(45, 212, 191, 0.08)',
-  },
-  glowIndigo: {
-    position: 'absolute',
-    top: 120,
-    right: -90,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: 'rgba(99, 102, 241, 0.09)',
   },
   content: {
     flexGrow: 1,
@@ -201,17 +201,26 @@ const styles = StyleSheet.create({
   highlightRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    justifyContent: 'space-between',
     gap: SPACING.md,
+  },
+  iconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
   },
   highlightLeft: {
     flex: 1,
-    gap: 6,
+    gap: 5,
   },
   highlightTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
   highlightTitle: {
     fontSize: 15,
@@ -230,7 +239,7 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: 13,
     lineHeight: 18,
-    color: COLORS.roseLight,
+    color: COLORS.danger,
   },
   ctaGroup: {
     gap: SPACING.md,
@@ -239,25 +248,27 @@ const styles = StyleSheet.create({
   primaryCta: {
     minHeight: 52,
     borderRadius: RADII.lg,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.cobalt,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    ...SHADOWS.subtle,
   },
   primaryCtaText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#042F2E',
+    color: COLORS.white,
   },
   secondaryCta: {
     minHeight: 50,
     borderRadius: RADII.lg,
-    backgroundColor: COLORS.glassStrong,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.inputBorder,
     alignItems: 'center',
     justifyContent: 'center',
+    ...SHADOWS.subtle,
   },
   secondaryCtaText: {
     fontSize: 15,
@@ -267,9 +278,9 @@ const styles = StyleSheet.create({
   demoCta: {
     minHeight: 50,
     borderRadius: RADII.lg,
-    backgroundColor: COLORS.indigoSoft,
+    backgroundColor: COLORS.cobaltSoft,
     borderWidth: 1,
-    borderColor: COLORS.indigoBorder,
+    borderColor: COLORS.cobaltBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -278,7 +289,7 @@ const styles = StyleSheet.create({
   demoCtaText: {
     fontSize: 15,
     fontWeight: '600',
-    color: COLORS.violetLight,
+    color: COLORS.cobalt,
   },
 });
 

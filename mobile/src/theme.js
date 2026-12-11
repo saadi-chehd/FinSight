@@ -1,44 +1,91 @@
 import { Platform } from 'react-native';
 
 export const COLORS = {
-  bg: '#080B14',
-  bgDeep: '#0D1120',
-  bgElevated: '#111729',
+  // Porcelain & Pure White Surfaces
+  bg: '#F8F9FB',
+  bgSubtle: '#F1F5F9',
+  surface: '#FFFFFF',
+  surfaceMuted: '#F8FAFC',
+  white: '#FFFFFF',
+  border: '#E2E8F0',
+  borderStrong: '#CBD5E1',
+  inputBorder: '#CBD5E1',
+  backdrop: 'rgba(15, 23, 42, 0.42)',
 
-  glassBg: 'rgba(255, 255, 255, 0.05)',
-  glassStrong: 'rgba(255, 255, 255, 0.085)',
-  glassInset: 'rgba(8, 11, 20, 0.65)',
-  glassBorder: 'rgba(255, 255, 255, 0.11)',
-  glassBorderStrong: 'rgba(255, 255, 255, 0.20)',
+  // High-Contrast Ink
+  textPrimary: '#0F172A',
+  textSecondary: '#334155',
+  textMuted: '#64748B',
+  textCents: '#94A3B8',
 
-  textPrimary: '#F8FAFC',
-  textSecondary: '#CBD5E1',
-  textMuted: '#94A3B8',
-  textCents: 'rgba(248, 250, 252, 0.56)',
+  // FinSight Cobalt Accent
+  cobalt: '#1D4ED8',
+  cobaltHover: '#1E40AF',
+  cobaltSoft: '#EFF6FF',
+  cobaltBorder: '#BFDBFE',
 
-  mint: '#2DD4BF',
-  mintSoft: 'rgba(45, 212, 191, 0.15)',
-  mintBorder: 'rgba(45, 212, 191, 0.34)',
+  // BankPilot Forest Emerald Accent
+  emerald: '#047857',
+  emeraldHover: '#065F46',
+  emeraldSoft: '#ECFDF5',
+  emeraldBorder: '#A7F3D0',
 
-  indigo: '#6366F1',
-  violet: '#8B5CF6',
-  violetLight: '#A78BFA',
-  indigoSoft: 'rgba(99, 102, 241, 0.16)',
-  indigoBorder: 'rgba(129, 140, 248, 0.36)',
+  // Semantic Status
+  positive: '#059669',
+  positiveSoft: '#ECFDF5',
+  positiveBorder: '#A7F3D0',
 
-  amber: '#F59E0B',
-  amberLight: '#FCD34D',
-  amberSoft: 'rgba(245, 158, 11, 0.15)',
-  amberBorder: 'rgba(245, 158, 11, 0.36)',
+  warning: '#B45309',
+  warningAccent: '#D97706',
+  warningInk: '#92400E',
+  warningSoft: '#FFFBEB',
+  warningBorder: '#FDE68A',
 
-  rose: '#F43F5E',
-  roseLight: '#FDA4AF',
-  roseSoft: 'rgba(244, 63, 94, 0.15)',
-  roseBorder: 'rgba(244, 63, 94, 0.38)',
+  danger: '#BE123C',
+  dangerAccent: '#E11D48',
+  dangerInk: '#9F1239',
+  dangerSoft: '#FFF1F2',
+  dangerBorder: '#FECDD3',
 
-  green: '#34D399',
-  greenSoft: 'rgba(52, 211, 153, 0.15)',
-  greenBorder: 'rgba(52, 211, 153, 0.34)',
+  // Chart Palette on White Canvas
+  chartLine: '#1D4ED8',
+  chartFill: '#2563EB',
+  chartForecast: '#0D9488',
+  chartBuffer: '#D97706',
+  chartGrid: '#E2E8F0',
+
+  // Legacy Token Aliases (WCAG-AA Light Equivalents)
+  bgDeep: '#FFFFFF',
+  bgElevated: '#FFFFFF',
+  glassBg: '#FFFFFF',
+  glassStrong: '#F1F5F9',
+  glassInset: '#F8FAFC',
+  glassBorder: '#E2E8F0',
+  glassBorderStrong: '#CBD5E1',
+
+  mint: '#047857',
+  mintSoft: '#ECFDF5',
+  mintBorder: '#A7F3D0',
+
+  indigo: '#1D4ED8',
+  violet: '#1D4ED8',
+  violetLight: '#1D4ED8',
+  indigoSoft: '#EFF6FF',
+  indigoBorder: '#BFDBFE',
+
+  amber: '#D97706',
+  amberLight: '#B45309',
+  amberSoft: '#FFFBEB',
+  amberBorder: '#FDE68A',
+
+  rose: '#E11D48',
+  roseLight: '#BE123C',
+  roseSoft: '#FFF1F2',
+  roseBorder: '#FECDD3',
+
+  green: '#059669',
+  greenSoft: '#ECFDF5',
+  greenBorder: '#A7F3D0',
 };
 
 export const SPACING = {
@@ -51,11 +98,42 @@ export const SPACING = {
 };
 
 export const RADII = {
-  sm: 10,
-  md: 14,
-  lg: 18,
-  card: 22,
+  sm: 8,
+  md: 12,
+  lg: 14,
+  card: 16,
   pill: 999,
+};
+
+export const SHADOWS = {
+  card: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  subtle: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  sheet: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  tabBar: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 4,
+  },
 };
 
 export const monoFont = Platform.select({
@@ -120,58 +198,83 @@ export const TYPOGRAPHY = {
 
 export const TONE_STYLES = {
   default: {
-    bg: COLORS.glassBg,
-    border: COLORS.glassBorder,
+    bg: COLORS.surface,
+    border: COLORS.border,
     text: COLORS.textSecondary,
   },
   neutral: {
-    bg: COLORS.glassBg,
-    border: COLORS.glassBorder,
-    text: COLORS.textSecondary,
+    bg: COLORS.bgSubtle,
+    border: COLORS.border,
+    text: '#475569',
   },
   inset: {
-    bg: COLORS.glassInset,
-    border: COLORS.glassBorder,
+    bg: COLORS.surfaceMuted,
+    border: COLORS.border,
     text: COLORS.textSecondary,
   },
-  mint: {
-    bg: COLORS.mintSoft,
-    border: COLORS.mintBorder,
-    text: COLORS.mint,
-  },
-  teal: {
-    bg: COLORS.mintSoft,
-    border: COLORS.mintBorder,
-    text: COLORS.mint,
+  cobalt: {
+    bg: COLORS.cobaltSoft,
+    border: COLORS.cobaltBorder,
+    text: COLORS.cobalt,
   },
   indigo: {
-    bg: COLORS.indigoSoft,
-    border: COLORS.indigoBorder,
-    text: COLORS.violetLight,
+    bg: COLORS.cobaltSoft,
+    border: COLORS.cobaltBorder,
+    text: COLORS.cobalt,
   },
   violet: {
-    bg: COLORS.indigoSoft,
-    border: COLORS.indigoBorder,
-    text: COLORS.violetLight,
+    bg: COLORS.cobaltSoft,
+    border: COLORS.cobaltBorder,
+    text: COLORS.cobalt,
   },
-  amber: {
-    bg: COLORS.amberSoft,
-    border: COLORS.amberBorder,
-    text: COLORS.amberLight,
+  emerald: {
+    bg: COLORS.emeraldSoft,
+    border: COLORS.emeraldBorder,
+    text: COLORS.emerald,
   },
-  rose: {
-    bg: COLORS.roseSoft,
-    border: COLORS.roseBorder,
-    text: COLORS.roseLight,
+  mint: {
+    bg: COLORS.emeraldSoft,
+    border: COLORS.emeraldBorder,
+    text: COLORS.emerald,
   },
-  red: {
-    bg: COLORS.roseSoft,
-    border: COLORS.roseBorder,
-    text: COLORS.roseLight,
+  teal: {
+    bg: COLORS.emeraldSoft,
+    border: COLORS.emeraldBorder,
+    text: COLORS.emerald,
   },
   green: {
-    bg: COLORS.greenSoft,
-    border: COLORS.greenBorder,
-    text: COLORS.green,
+    bg: COLORS.positiveSoft,
+    border: COLORS.positiveBorder,
+    text: COLORS.positive,
+  },
+  positive: {
+    bg: COLORS.positiveSoft,
+    border: COLORS.positiveBorder,
+    text: COLORS.positive,
+  },
+  amber: {
+    bg: COLORS.warningSoft,
+    border: COLORS.warningBorder,
+    text: COLORS.warning,
+  },
+  warning: {
+    bg: COLORS.warningSoft,
+    border: COLORS.warningBorder,
+    text: COLORS.warning,
+  },
+  rose: {
+    bg: COLORS.dangerSoft,
+    border: COLORS.dangerBorder,
+    text: COLORS.danger,
+  },
+  red: {
+    bg: COLORS.dangerSoft,
+    border: COLORS.dangerBorder,
+    text: COLORS.danger,
+  },
+  danger: {
+    bg: COLORS.dangerSoft,
+    border: COLORS.dangerBorder,
+    text: COLORS.danger,
   },
 };

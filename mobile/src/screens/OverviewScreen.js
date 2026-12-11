@@ -20,7 +20,7 @@ import {
   getForecast,
   getFriendlyErrorMessage,
 } from '../api/mobileApi';
-import { COLORS, RADII, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
+import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
 import {
   compareMoneyStrings,
   formatMoneyDisplay,
@@ -202,9 +202,9 @@ export function OverviewScreen({
         contentContainerStyle={styles.emptyContent}
         showsVerticalScrollIndicator={false}
       >
-        <GlassCard tone="indigo" padding={20}>
+        <GlassCard tone="default" padding={20}>
           <View style={styles.emptyIconWrap}>
-            <Ionicons name="wallet-outline" size={28} color={COLORS.mint} />
+            <Ionicons name="wallet-outline" size={26} color={COLORS.cobalt} />
           </View>
           <Text style={styles.emptyTitle}>Explicit Opening Cash Required</Text>
           <Text style={styles.emptyBody}>
@@ -224,7 +224,7 @@ export function OverviewScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Set Opening Cash"
               >
-                <Ionicons name="create-outline" size={18} color="#06121A" />
+                <Ionicons name="create-outline" size={18} color={COLORS.white} />
                 <Text style={styles.primaryBtnText}>Set Opening Cash</Text>
               </Pressable>
             )}
@@ -239,7 +239,7 @@ export function OverviewScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Load FS1 Synthetic Preset"
               >
-                <Ionicons name="flask-outline" size={17} color={COLORS.amberLight} />
+                <Ionicons name="flask-outline" size={17} color={COLORS.warning} />
                 <Text style={styles.presetBtnText}>
                   Load FS1 Synthetic Preset ({formatMoneyDisplay(fs1Preset.openingAmount, fs1Preset.currency)})
                 </Text>
@@ -252,20 +252,20 @@ export function OverviewScreen({
   }
 
   const netBadgeTone =
-    kpis?.netDeltaCmp > 0 ? 'mint' : kpis?.netDeltaCmp < 0 ? 'rose' : 'neutral';
+    kpis?.netDeltaCmp > 0 ? 'positive' : kpis?.netDeltaCmp < 0 ? 'danger' : 'neutral';
 
   const minTone =
     kpis && compareMoneyStrings(kpis.minBalance, '0.00') < 0
-      ? 'rose'
+      ? 'danger'
       : kpis && compareMoneyStrings(kpis.minBalance, kpis.warningThreshold) < 0
-        ? 'amber'
+        ? 'warning'
         : 'default';
 
   const warningTone =
     kpis && kpis.shortfallCount > 0
-      ? 'rose'
+      ? 'danger'
       : kpis && kpis.belowBufferCount > 0
-        ? 'amber'
+        ? 'warning'
         : 'default';
 
   return (
@@ -277,22 +277,22 @@ export function OverviewScreen({
         <RefreshControl
           refreshing={cashFlowLoading && Boolean(cashFlowReport)}
           onRefresh={handleRefreshAll}
-          tintColor={COLORS.mint}
+          tintColor={COLORS.cobalt}
         />
       }
     >
       {/* Cash-flow loading & error states */}
       {cashFlowLoading && !cashFlowReport && (
         <GlassCard style={styles.loadingCard}>
-          <ActivityIndicator size="small" color={COLORS.mint} />
+          <ActivityIndicator size="small" color={COLORS.cobalt} />
           <Text style={styles.loadingText}>Computing daily cash-flow roll-forward…</Text>
         </GlassCard>
       )}
 
       {cashFlowError && (
-        <GlassCard tone="rose">
+        <GlassCard tone="danger">
           <View style={styles.errorHeader}>
-            <Ionicons name="alert-circle-outline" size={20} color={COLORS.roseLight} />
+            <Ionicons name="alert-circle-outline" size={20} color={COLORS.danger} />
             <Text style={styles.errorTitle}>Unable to load cash-flow report</Text>
           </View>
           <Text style={styles.errorBody}>{getFriendlyErrorMessage(cashFlowError)}</Text>
@@ -321,7 +321,7 @@ export function OverviewScreen({
               </View>
 
               <View style={styles.heroBadges}>
-                {syntheticSme && <Badge tone="amber" label="SYNTHETIC" />}
+                {syntheticSme && <Badge tone="warning" label="SYNTHETIC" />}
                 <Badge
                   tone={netBadgeTone}
                   label={`${formatMoneyDisplay(kpis.netDelta, reportCurrency, {
@@ -368,8 +368,8 @@ export function OverviewScreen({
                 <Text
                   style={[
                     styles.kpiValue,
-                    minTone === 'rose' && styles.textRose,
-                    minTone === 'amber' && styles.textAmber,
+                    minTone === 'danger' && styles.textDanger,
+                    minTone === 'warning' && styles.textWarning,
                   ]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
@@ -384,7 +384,7 @@ export function OverviewScreen({
               <GlassCard style={styles.kpiCard} padding={14}>
                 <Text style={styles.kpiLabel}>Total Inflows</Text>
                 <Text
-                  style={[styles.kpiValue, styles.textMint]}
+                  style={[styles.kpiValue, styles.textPositive]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                 >
@@ -402,9 +402,9 @@ export function OverviewScreen({
                   style={[
                     styles.kpiMeta,
                     kpis.shortfallCount > 0
-                      ? styles.textRose
+                      ? styles.textDanger
                       : kpis.belowBufferCount > 0
-                        ? styles.textAmber
+                        ? styles.textWarning
                         : null,
                   ]}
                 >
@@ -417,11 +417,13 @@ export function OverviewScreen({
       )}
 
       {/* CM2 Forecast Card (Independent of Cash-Flow Errors) */}
-      <GlassCard tone="indigo" padding={16}>
+      <GlassCard tone="default" padding={16}>
         <View style={styles.forecastHeader}>
           <View style={styles.forecastTitleWrap}>
             <View style={styles.forecastTitleRow}>
-              <Ionicons name="analytics-outline" size={18} color={COLORS.violetLight} />
+              <View style={styles.forecastIconBox}>
+                <Ionicons name="analytics-outline" size={16} color={COLORS.cobalt} />
+              </View>
               <Text style={TYPOGRAPHY.h3}>CM2 Conditional Forecast</Text>
             </View>
             <Text style={styles.forecastSub}>
@@ -440,9 +442,9 @@ export function OverviewScreen({
             accessibilityLabel="Retry or refresh forecast"
           >
             {forecastLoading ? (
-              <ActivityIndicator size="small" color={COLORS.violetLight} />
+              <ActivityIndicator size="small" color={COLORS.cobalt} />
             ) : (
-              <Ionicons name="refresh-outline" size={18} color={COLORS.textPrimary} />
+              <Ionicons name="refresh-outline" size={18} color={COLORS.textSecondary} />
             )}
           </Pressable>
         </View>
@@ -477,15 +479,15 @@ export function OverviewScreen({
 
         {forecastLoading && !forecast && (
           <View style={styles.forecastLoadingBox}>
-            <ActivityIndicator size="small" color={COLORS.violetLight} />
+            <ActivityIndicator size="small" color={COLORS.cobalt} />
             <Text style={styles.loadingText}>Running conditional forecast…</Text>
           </View>
         )}
 
         {forecastError && (
-          <GlassCard tone="amber" padding={14} style={styles.forecastErrorCard}>
+          <GlassCard tone="warning" padding={14} style={styles.forecastErrorCard}>
             <View style={styles.errorHeader}>
-              <Ionicons name="warning-outline" size={18} color={COLORS.amberLight} />
+              <Ionicons name="warning-outline" size={18} color={COLORS.warning} />
               <Text style={styles.forecastErrorTitle}>
                 Forecast unavailable ({forecastError.status || 'Error'})
               </Text>
@@ -507,10 +509,10 @@ export function OverviewScreen({
             {/* Model capability & provenance pills */}
             <View style={styles.badgeRow}>
               {Boolean(forecast.model?.version) && (
-                <Badge tone="indigo" label={forecast.model.version} />
+                <Badge tone="cobalt" label={forecast.model.version} />
               )}
               {Boolean(forecast.model?.usesOpenInvoices) && (
-                <Badge tone="mint" label="Invoice-Aware ML" />
+                <Badge tone="emerald" label="Invoice-Aware ML" />
               )}
               {forecast.model?.openInvoiceCount != null && (
                 <Badge
@@ -606,9 +608,9 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 16,
-    backgroundColor: COLORS.mintSoft,
+    backgroundColor: COLORS.cobaltSoft,
     borderWidth: 1,
-    borderColor: COLORS.mintBorder,
+    borderColor: COLORS.cobaltBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: SPACING.md,
@@ -628,24 +630,25 @@ const styles = StyleSheet.create({
   primaryBtn: {
     minHeight: 48,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.cobalt,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingHorizontal: SPACING.lg,
+    ...SHADOWS.subtle,
   },
   primaryBtnText: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#06121A',
+    color: COLORS.white,
   },
   presetBtn: {
     minHeight: 48,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.amberSoft,
+    backgroundColor: COLORS.warningSoft,
     borderWidth: 1,
-    borderColor: COLORS.amberBorder,
+    borderColor: COLORS.warningBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -655,7 +658,7 @@ const styles = StyleSheet.create({
   presetBtnText: {
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.amberLight,
+    color: COLORS.warning,
   },
   btnPressed: {
     opacity: 0.78,
@@ -677,11 +680,11 @@ const styles = StyleSheet.create({
   },
   errorTitle: {
     ...TYPOGRAPHY.h3,
-    color: COLORS.roseLight,
+    color: COLORS.danger,
   },
   forecastErrorTitle: {
     ...TYPOGRAPHY.h3,
-    color: COLORS.amberLight,
+    color: COLORS.warning,
   },
   errorBody: {
     ...TYPOGRAPHY.caption,
@@ -696,9 +699,9 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 14,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.glassStrong,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.inputBorder,
   },
   retryBtnText: {
     fontSize: 13.5,
@@ -763,14 +766,14 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     fontSize: 11.5,
   },
-  textMint: {
-    color: COLORS.mint,
+  textPositive: {
+    color: COLORS.positive,
   },
-  textRose: {
-    color: COLORS.roseLight,
+  textDanger: {
+    color: COLORS.danger,
   },
-  textAmber: {
-    color: COLORS.amberLight,
+  textWarning: {
+    color: COLORS.warning,
   },
   forecastHeader: {
     flexDirection: 'row',
@@ -787,6 +790,16 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 2,
   },
+  forecastIconBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: COLORS.cobaltSoft,
+    borderWidth: 1,
+    borderColor: COLORS.cobaltBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   forecastSub: {
     ...TYPOGRAPHY.caption,
   },
@@ -794,9 +807,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -808,15 +821,15 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
   modelChipActive: {
-    backgroundColor: COLORS.indigoSoft,
-    borderColor: COLORS.indigoBorder,
+    backgroundColor: COLORS.cobalt,
+    borderColor: COLORS.cobalt,
   },
   modelChipText: {
     fontSize: 13,
@@ -824,7 +837,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   modelChipTextActive: {
-    color: COLORS.textPrimary,
+    color: COLORS.white,
   },
   forecastLoadingBox: {
     flexDirection: 'row',
@@ -858,7 +871,7 @@ const styles = StyleSheet.create({
     fontFamily: monoFont,
     fontSize: 12,
     fontWeight: '700',
-    color: COLORS.violetLight,
+    color: COLORS.cobalt,
     ...tabularNums,
   },
   weightValues: {
@@ -878,7 +891,7 @@ const styles = StyleSheet.create({
   },
   horizonLabel: {
     ...TYPOGRAPHY.label,
-    color: COLORS.violetLight,
+    color: COLORS.cobalt,
   },
   horizonDate: {
     fontFamily: monoFont,
@@ -896,7 +909,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingTop: SPACING.xs,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    borderTopColor: COLORS.border,
   },
   intervalRow: {
     flexDirection: 'row',
@@ -921,7 +934,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
     paddingTop: SPACING.sm,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    borderTopColor: COLORS.border,
   },
   disclaimerText: {
     flex: 1,

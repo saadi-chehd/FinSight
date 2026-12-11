@@ -238,11 +238,26 @@ export function MobileCashFlowChart({
         >
           <Defs>
             <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor={COLORS.mint} stopOpacity="0.34" />
-              <Stop offset="70%" stopColor={COLORS.mint} stopOpacity="0.08" />
-              <Stop offset="100%" stopColor={COLORS.mint} stopOpacity="0" />
+              <Stop offset="0%" stopColor={COLORS.chartFill} stopOpacity="0.14" />
+              <Stop offset="65%" stopColor={COLORS.chartFill} stopOpacity="0.03" />
+              <Stop offset="100%" stopColor={COLORS.chartFill} stopOpacity="0" />
             </LinearGradient>
           </Defs>
+
+          {[0.25, 0.5, 0.75].map((ratio) => {
+            const gridY = PAD.top + PLOT_HEIGHT * ratio;
+            return (
+              <Line
+                key={ratio}
+                x1={PAD.left}
+                x2={VIEW_WIDTH - PAD.right}
+                y1={gridY}
+                y2={gridY}
+                stroke={COLORS.chartGrid}
+                strokeWidth="1"
+              />
+            );
+          })}
 
           {model.thresholdY !== null && (
             <Line
@@ -250,49 +265,39 @@ export function MobileCashFlowChart({
               x2={VIEW_WIDTH - PAD.right}
               y1={model.thresholdY}
               y2={model.thresholdY}
-              stroke={COLORS.amber}
-              strokeOpacity="0.68"
+              stroke={COLORS.chartBuffer}
+              strokeOpacity="0.75"
               strokeWidth="1.25"
               strokeDasharray="4 4"
             />
           )}
 
           {Boolean(model.band95Points) && (
-            <Polygon points={model.band95Points} fill={COLORS.indigo} fillOpacity="0.16" />
+            <Polygon points={model.band95Points} fill={COLORS.chartForecast} fillOpacity="0.10" />
           )}
 
           {Boolean(model.band80Points) && (
-            <Polygon points={model.band80Points} fill={COLORS.violet} fillOpacity="0.25" />
+            <Polygon points={model.band80Points} fill={COLORS.chartForecast} fillOpacity="0.20" />
           )}
 
           {Boolean(model.areaPath) && <Path d={model.areaPath} fill={`url(#${gradId})`} />}
 
           {model.plottedHist.length > 1 && (
-            <>
-              <Path
-                d={model.histPath}
-                fill="none"
-                stroke="rgba(45, 212, 191, 0.25)"
-                strokeWidth="5.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <Path
-                d={model.histPath}
-                fill="none"
-                stroke={COLORS.mint}
-                strokeWidth="2.25"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </>
+            <Path
+              d={model.histPath}
+              fill="none"
+              stroke={COLORS.chartLine}
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           )}
 
           {Boolean(model.fcPath) && (
             <Path
               d={model.fcPath}
               fill="none"
-              stroke={COLORS.violet}
+              stroke={COLORS.chartForecast}
               strokeWidth="2"
               strokeDasharray="5 4"
               strokeLinecap="round"
@@ -305,25 +310,25 @@ export function MobileCashFlowChart({
               cx={fp.x}
               cy={fp.y}
               r="3.2"
-              fill={COLORS.violet}
-              stroke="#FFFFFF"
-              strokeWidth="1.3"
+              fill={COLORS.chartForecast}
+              stroke={COLORS.white}
+              strokeWidth="1.4"
             />
           ))}
 
-          {/* Glowing origin marker */}
+          {/* Origin marker */}
           <Circle
             cx={model.originNode.x}
             cy={model.originNode.y}
             r="9"
-            fill="rgba(45, 212, 191, 0.26)"
+            fill="rgba(29, 78, 216, 0.16)"
           />
           <Circle
             cx={model.originNode.x}
             cy={model.originNode.y}
             r="4.5"
-            fill={COLORS.mint}
-            stroke="#FFFFFF"
+            fill={COLORS.chartLine}
+            stroke={COLORS.white}
             strokeWidth="2"
           />
         </Svg>
@@ -337,28 +342,44 @@ export function MobileCashFlowChart({
 
       <View style={styles.legendRow}>
         <View style={styles.legendItem}>
-          <View style={[styles.legendSwatch, { backgroundColor: COLORS.mint }]} />
+          <View style={[styles.legendSwatch, { backgroundColor: COLORS.chartLine }]} />
           <Text style={styles.legendText}>Closing Cash</Text>
         </View>
         {model.hasForecast && (
           <>
             <View style={styles.legendItem}>
-              <View style={[styles.legendSwatchDashed, { borderColor: COLORS.violet }]} />
+              <View style={[styles.legendSwatchDashed, { borderColor: COLORS.chartForecast }]} />
               <Text style={styles.legendText}>Forecast</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBand, { backgroundColor: 'rgba(139, 92, 246, 0.35)' }]} />
+              <View
+                style={[
+                  styles.legendBand,
+                  {
+                    backgroundColor: 'rgba(13, 148, 136, 0.24)',
+                    borderColor: 'rgba(13, 148, 136, 0.42)',
+                  },
+                ]}
+              />
               <Text style={styles.legendText}>80%</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendBand, { backgroundColor: 'rgba(99, 102, 241, 0.24)' }]} />
+              <View
+                style={[
+                  styles.legendBand,
+                  {
+                    backgroundColor: 'rgba(13, 148, 136, 0.12)',
+                    borderColor: 'rgba(13, 148, 136, 0.28)',
+                  },
+                ]}
+              />
               <Text style={styles.legendText}>95%</Text>
             </View>
           </>
         )}
         {model.thresholdY !== null && (
           <View style={styles.legendItem}>
-            <View style={[styles.legendSwatchDashed, { borderColor: COLORS.amber }]} />
+            <View style={[styles.legendSwatchDashed, { borderColor: COLORS.chartBuffer }]} />
             <Text style={styles.legendText}>
               Buffer ({formatMoneyDisplay(warningThreshold, currency)})
             </Text>
@@ -398,7 +419,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.sm,
     paddingTop: SPACING.sm,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    borderTopColor: COLORS.border,
   },
   legendItem: {
     flexDirection: 'row',
@@ -421,7 +442,6 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 3,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   legendText: {
     ...TYPOGRAPHY.caption,

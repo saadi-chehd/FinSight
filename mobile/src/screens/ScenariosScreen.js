@@ -19,7 +19,7 @@ import {
   listScenarios,
   simulateScenario,
 } from '../api/mobileApi';
-import { COLORS, RADII, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
+import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
 import {
   compareMoneyStrings,
   formatMoneyDisplay,
@@ -32,7 +32,7 @@ import GlassCard from '../components/GlassCard';
 const KIND_BADGE_TONE = {
   BASELINE: 'neutral',
   LATE_PAYMENT: 'amber',
-  NEW_CONTRACT: 'mint',
+  NEW_CONTRACT: 'emerald',
 };
 
 const KIND_OPTIONS = [
@@ -521,7 +521,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
       <ScrollView contentContainerStyle={styles.container}>
         <GlassCard>
           <View style={styles.emptyBlock}>
-            <Ionicons name="git-branch-outline" size={28} color={COLORS.violetLight} />
+            <Ionicons name="git-branch-outline" size={28} color={COLORS.cobalt} />
             <Text style={styles.emptyTitle}>Select an SME to run scenarios</Text>
             <Text style={styles.emptyText}>
               Choose an SME above to inspect saved scenarios, create what-if assumptions, and
@@ -558,7 +558,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
           <Ionicons
             name="play-outline"
             size={15}
-            color={workflowTab === 'simulate' ? COLORS.textPrimary : COLORS.textMuted}
+            color={workflowTab === 'simulate' ? COLORS.cobalt : COLORS.textMuted}
           />
           <Text
             style={[
@@ -579,7 +579,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
           <Ionicons
             name="add-circle-outline"
             size={15}
-            color={workflowTab === 'create' ? COLORS.textPrimary : COLORS.textMuted}
+            color={workflowTab === 'create' ? COLORS.cobalt : COLORS.textMuted}
           />
           <Text
             style={[
@@ -597,7 +597,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
           {!params && (
             <GlassCard tone="amber">
               <View style={styles.noticeRow}>
-                <Ionicons name="alert-circle-outline" size={20} color={COLORS.amberLight} />
+                <Ionicons name="alert-circle-outline" size={20} color={COLORS.warning} />
                 <View style={styles.noticeBody}>
                   <Text style={styles.noticeTitle}>Explicit Opening Cash Required</Text>
                   <Text style={styles.noticeText}>
@@ -609,7 +609,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                     onPress={() => onOpenOpeningSheet?.()}
                     style={styles.amberCta}
                   >
-                    <Ionicons name="wallet-outline" size={15} color={COLORS.bg} />
+                    <Ionicons name="wallet-outline" size={15} color={COLORS.white} />
                     <Text style={styles.amberCtaText}>Set Opening Cash</Text>
                   </Pressable>
                 </View>
@@ -653,7 +653,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
 
             {scenariosLoading && scenarios.length === 0 ? (
               <View style={styles.loadingRow}>
-                <ActivityIndicator color={COLORS.mint} />
+                <ActivityIndicator color={COLORS.cobalt} />
                 <Text style={styles.loadingText}>Loading scenarios…</Text>
               </View>
             ) : scenarios.length === 0 ? (
@@ -668,7 +668,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                   onPress={() => selectWorkflowTab('create')}
                   style={styles.primaryBtn}
                 >
-                  <Ionicons name="add" size={16} color={COLORS.bg} />
+                  <Ionicons name="add" size={16} color={COLORS.white} />
                   <Text style={styles.primaryBtnText}>Create Scenario</Text>
                 </Pressable>
               </View>
@@ -684,7 +684,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                   return (
                     <GlassCard
                       key={scenario.id}
-                      tone={isActive ? 'indigo' : 'inset'}
+                      tone={isActive ? 'cobalt' : 'inset'}
                       padding={14}
                       style={styles.scenarioCard}
                     >
@@ -714,12 +714,12 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                           ]}
                         >
                           {isSimulating ? (
-                            <ActivityIndicator size="small" color={COLORS.bg} />
+                            <ActivityIndicator size="small" color={COLORS.white} />
                           ) : (
                             <Ionicons
                               name={params ? 'play' : 'wallet-outline'}
                               size={14}
-                              color={params ? COLORS.bg : COLORS.amberLight}
+                              color={params ? COLORS.white : COLORS.warning}
                             />
                           )}
                           <Text
@@ -767,7 +767,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                             disabled={Boolean(deletingId)}
                             style={[styles.dangerOutlineBtn, Boolean(deletingId) && styles.btnDisabled]}
                           >
-                            <Ionicons name="trash-outline" size={14} color={COLORS.roseLight} />
+                            <Ionicons name="trash-outline" size={14} color={COLORS.danger} />
                             <Text style={styles.dangerOutlineText}>Delete</Text>
                           </Pressable>
                         )}
@@ -800,16 +800,16 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
           {simulatingId ? (
             <GlassCard>
               <View style={styles.loadingRow}>
-                <ActivityIndicator color={COLORS.mint} />
+                <ActivityIndicator color={COLORS.cobalt} />
                 <Text style={styles.loadingText}>Running deterministic simulation…</Text>
               </View>
             </GlassCard>
           ) : simResult ? (
             <View style={styles.stack}>
               {/* Explicit Non-Mutation Disclaimer */}
-              <GlassCard tone="indigo">
+              <GlassCard tone="cobalt">
                 <View style={styles.noticeRow}>
-                  <Ionicons name="shield-checkmark-outline" size={19} color={COLORS.violetLight} />
+                  <Ionicons name="shield-checkmark-outline" size={19} color={COLORS.cobalt} />
                   <View style={styles.noticeBody}>
                     <Text style={styles.noticeTitle}>
                       Non-Mutating Simulation ({simResult.scenario?.name || 'Scenario'})
@@ -1054,7 +1054,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                   }
                 }}
                 placeholder="e.g. Key receivable delayed 14 days"
-                placeholderTextColor={COLORS.textMuted}
+                placeholderTextColor={COLORS.textCents}
                 style={[styles.input, formErrors.name && styles.inputError]}
               />
               {formErrors.name && <Text style={styles.fieldError}>{formErrors.name}</Text>}
@@ -1108,7 +1108,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                       disabled={invoicesLoading}
                       style={styles.miniRefresh}
                     >
-                      <Ionicons name="refresh" size={13} color={COLORS.mint} />
+                      <Ionicons name="refresh" size={13} color={COLORS.cobalt} />
                       <Text style={styles.miniRefreshText}>Reload</Text>
                     </Pressable>
                   </View>
@@ -1119,7 +1119,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
 
                   {invoicesLoading ? (
                     <View style={styles.loadingRow}>
-                      <ActivityIndicator size="small" color={COLORS.mint} />
+                      <ActivityIndicator size="small" color={COLORS.cobalt} />
                       <Text style={styles.loadingText}>Loading SME invoices…</Text>
                     </View>
                   ) : quickInvoices.length === 0 ? (
@@ -1169,7 +1169,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                   return (
                     <GlassCard
                       key={row.id}
-                      tone={isFocusedRow ? 'indigo' : 'inset'}
+                      tone={isFocusedRow ? 'cobalt' : 'inset'}
                       padding={12}
                     >
                       <View style={styles.rowHeader}>
@@ -1182,7 +1182,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                             onPress={() => removeLateRow(row.id)}
                             style={styles.removeRowBtn}
                           >
-                            <Ionicons name="close-circle-outline" size={15} color={COLORS.roseLight} />
+                            <Ionicons name="close-circle-outline" size={15} color={COLORS.danger} />
                             <Text style={styles.removeRowText}>Remove</Text>
                           </Pressable>
                         )}
@@ -1197,7 +1197,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                             onChangeText={(val) => updateLateRow(row.id, 'invoiceId', val)}
                             keyboardType="number-pad"
                             placeholder="e.g. 10"
-                            placeholderTextColor={COLORS.textMuted}
+                            placeholderTextColor={COLORS.textCents}
                             style={[styles.input, styles.monoInput, rowErr.invoiceId && styles.inputError]}
                           />
                           {rowErr.invoiceId && (
@@ -1213,7 +1213,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                             onChangeText={(val) => updateLateRow(row.id, 'delayDays', val)}
                             keyboardType="number-pad"
                             placeholder="14"
-                            placeholderTextColor={COLORS.textMuted}
+                            placeholderTextColor={COLORS.textCents}
                             style={[styles.input, styles.monoInput, rowErr.delayDays && styles.inputError]}
                           />
                           {rowErr.delayDays && (
@@ -1252,7 +1252,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                             onPress={() => removeContractRow(row.id)}
                             style={styles.removeRowBtn}
                           >
-                            <Ionicons name="close-circle-outline" size={15} color={COLORS.roseLight} />
+                            <Ionicons name="close-circle-outline" size={15} color={COLORS.danger} />
                             <Text style={styles.removeRowText}>Remove</Text>
                           </Pressable>
                         )}
@@ -1266,7 +1266,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                             onChangeText={(val) => updateContractRow(row.id, 'amount', val)}
                             keyboardType="decimal-pad"
                             placeholder="2500.00"
-                            placeholderTextColor={COLORS.textMuted}
+                            placeholderTextColor={COLORS.textCents}
                             style={[styles.input, styles.monoInput, rowErr.amount && styles.inputError]}
                           />
                           {rowErr.amount && <Text style={styles.fieldError}>{rowErr.amount}</Text>}
@@ -1278,7 +1278,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                             value={row.expectedDate}
                             onChangeText={(val) => updateContractRow(row.id, 'expectedDate', val)}
                             placeholder="YYYY-MM-DD"
-                            placeholderTextColor={COLORS.textMuted}
+                            placeholderTextColor={COLORS.textCents}
                             autoCapitalize="none"
                             style={[
                               styles.input,
@@ -1313,9 +1313,9 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
               style={[styles.submitBtn, creating && styles.btnDisabled]}
             >
               {creating ? (
-                <ActivityIndicator size="small" color={COLORS.bg} />
+                <ActivityIndicator size="small" color={COLORS.white} />
               ) : (
-                <Ionicons name="checkmark-circle-outline" size={18} color={COLORS.bg} />
+                <Ionicons name="checkmark-circle-outline" size={18} color={COLORS.white} />
               )}
               <Text style={styles.submitBtnText}>
                 {creating ? 'Creating Scenario…' : 'Save Scenario'}
@@ -1342,10 +1342,10 @@ const styles = StyleSheet.create({
   },
   segmentedWrap: {
     flexDirection: 'row',
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.bgSubtle,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     padding: 4,
     gap: 4,
   },
@@ -1359,9 +1359,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   segmentedBtnActive: {
-    backgroundColor: COLORS.indigoSoft,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.indigoBorder,
+    borderColor: COLORS.border,
+    ...SHADOWS.subtle,
   },
   segmentedText: {
     fontSize: 13,
@@ -1369,7 +1370,7 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   segmentedTextActive: {
-    color: COLORS.textPrimary,
+    color: COLORS.cobalt,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -1420,13 +1421,13 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: SPACING.lg,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.amberLight,
+    backgroundColor: COLORS.warning,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   amberCtaText: {
-    color: COLORS.bg,
+    color: COLORS.white,
     fontWeight: '700',
     fontSize: 13,
   },
@@ -1459,7 +1460,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   errorText: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     fontSize: 13,
     lineHeight: 18,
   },
@@ -1470,11 +1471,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.roseBorder,
+    borderColor: COLORS.dangerBorder,
+    backgroundColor: COLORS.surface,
     justifyContent: 'center',
   },
   inlineRetryText: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     fontWeight: '600',
     fontSize: 13,
   },
@@ -1514,23 +1516,23 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: SPACING.lg,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.cobalt,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   simulateBtnPrompt: {
-    backgroundColor: COLORS.amberSoft,
+    backgroundColor: COLORS.warningSoft,
     borderWidth: 1,
-    borderColor: COLORS.amberBorder,
+    borderColor: COLORS.warningBorder,
   },
   simulateBtnText: {
-    color: COLORS.bg,
+    color: COLORS.white,
     fontWeight: '700',
     fontSize: 13,
   },
   simulateBtnPromptText: {
-    color: COLORS.amberLight,
+    color: COLORS.warning,
   },
   confirmRow: {
     flexDirection: 'row',
@@ -1541,14 +1543,14 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: SPACING.lg,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.cobalt,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   primaryBtnText: {
-    color: COLORS.bg,
+    color: COLORS.white,
     fontWeight: '700',
     fontSize: 13,
   },
@@ -1557,8 +1559,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
-    backgroundColor: COLORS.glassBg,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.surface,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1574,15 +1576,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.roseBorder,
-    backgroundColor: COLORS.roseSoft,
+    borderColor: COLORS.dangerBorder,
+    backgroundColor: COLORS.dangerSoft,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   dangerOutlineText: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     fontWeight: '600',
     fontSize: 13,
   },
@@ -1590,12 +1592,12 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.rose,
+    backgroundColor: COLORS.danger,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dangerBtnText: {
-    color: COLORS.textPrimary,
+    color: COLORS.white,
     fontWeight: '700',
     fontSize: 13,
   },
@@ -1608,10 +1610,10 @@ const styles = StyleSheet.create({
   },
   compareCell: {
     flex: 1,
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     padding: SPACING.md,
     gap: 4,
   },
@@ -1632,7 +1634,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
     paddingTop: SPACING.md,
     borderTopWidth: 1,
-    borderTopColor: COLORS.glassBorder,
+    borderTopColor: COLORS.border,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1651,10 +1653,10 @@ const styles = StyleSheet.create({
     ...tabularNums,
   },
   positiveText: {
-    color: COLORS.green,
+    color: COLORS.positive,
   },
   negativeText: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
   },
   mutedText: {
     color: COLORS.textMuted,
@@ -1680,7 +1682,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   noteBullet: {
-    color: COLORS.mint,
+    color: COLORS.cobalt,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -1699,13 +1701,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    backgroundColor: COLORS.glassInset,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceMuted,
     justifyContent: 'center',
   },
   filterChipActive: {
-    backgroundColor: COLORS.mintSoft,
-    borderColor: COLORS.mintBorder,
+    backgroundColor: COLORS.cobaltSoft,
+    borderColor: COLORS.cobaltBorder,
   },
   filterChipText: {
     color: COLORS.textMuted,
@@ -1713,16 +1715,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   filterChipTextActive: {
-    color: COLORS.mint,
+    color: COLORS.cobalt,
   },
   daysList: {
     gap: SPACING.xs,
   },
   dayRow: {
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     padding: SPACING.md,
     gap: 4,
   },
@@ -1756,7 +1758,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1776,8 +1779,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
-    backgroundColor: COLORS.glassInset,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.md,
     color: COLORS.textPrimary,
     fontSize: 14,
@@ -1787,10 +1790,10 @@ const styles = StyleSheet.create({
     ...tabularNums,
   },
   inputError: {
-    borderColor: COLORS.rose,
+    borderColor: COLORS.danger,
   },
   fieldError: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     fontSize: 12,
   },
   kindGrid: {
@@ -1802,14 +1805,14 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    backgroundColor: COLORS.glassInset,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceMuted,
     justifyContent: 'center',
     gap: 2,
   },
   kindBtnActive: {
-    borderColor: COLORS.indigoBorder,
-    backgroundColor: COLORS.indigoSoft,
+    borderColor: COLORS.cobaltBorder,
+    backgroundColor: COLORS.cobaltSoft,
   },
   kindTitle: {
     fontFamily: monoFont,
@@ -1818,7 +1821,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   kindTitleActive: {
-    color: COLORS.textPrimary,
+    color: COLORS.cobalt,
   },
   kindHint: {
     ...TYPOGRAPHY.caption,
@@ -1831,7 +1834,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   miniRefreshText: {
-    color: COLORS.mint,
+    color: COLORS.cobalt,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -1845,14 +1848,14 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
-    backgroundColor: COLORS.glassBg,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.surface,
     justifyContent: 'center',
     gap: 2,
   },
   invoiceChipActive: {
-    borderColor: COLORS.mintBorder,
-    backgroundColor: COLORS.mintSoft,
+    borderColor: COLORS.cobaltBorder,
+    backgroundColor: COLORS.cobaltSoft,
   },
   invoiceChipTitle: {
     fontSize: 12,
@@ -1882,7 +1885,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   removeRowText: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -1898,14 +1901,14 @@ const styles = StyleSheet.create({
     marginTop: SPACING.lg,
     minHeight: 48,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.cobalt,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   submitBtnText: {
-    color: COLORS.bg,
+    color: COLORS.white,
     fontWeight: '700',
     fontSize: 15,
   },
