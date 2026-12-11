@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Building2, Landmark, TrendingUp } from 'lucide-react';
+import {
+  ArrowLeft,
+  Building2,
+  Check,
+  Landmark,
+  TrendingUp,
+} from 'lucide-react';
 import {
   demoLogin,
   getFriendlyErrorMessage,
@@ -9,8 +15,14 @@ import {
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const TRUST_HIGHLIGHTS = [
+  'Exact BigDecimal roll-forward',
+  'Conformal 80%/95% intervals',
+  'Zero automated credit scoring',
+];
+
 /**
- * Centered Dark Glass sign-in, registration, and one-click demo access card.
+ * Split-screen sign-in, registration, and one-click demo access view.
  */
 export function AuthPage({ initialMode = 'login', onBack, onAuthSuccess }) {
   const [mode, setMode] = useState(initialMode === 'register' ? 'register' : 'login');
@@ -107,191 +119,225 @@ export function AuthPage({ initialMode = 'login', onBack, onAuthSuccess }) {
 
   return (
     <div className="auth-shell">
-      <div className="auth-container">
-        <div className="auth-back-row">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
-            <ArrowLeft size={14} aria-hidden="true" />
-            Back to Welcome
-          </button>
-          <div className="welcome-brand" style={{ fontSize: 14 }}>
-            <span className="welcome-brand-icon" style={{ width: 28, height: 28, borderRadius: 9 }} aria-hidden="true">
-              <Landmark size={14} />
-            </span>
-            <span>FinSight + BankPilot</span>
-          </div>
+      <aside className="auth-brand-panel" aria-label="Platform Governance Highlights">
+        <div className="auth-brand-lockup">
+          <span className="auth-brand-mark" aria-hidden="true">
+            <Landmark size={18} />
+          </span>
+          <span>FinSight + BankPilot</span>
         </div>
 
-        <section className="auth-card" aria-label="Authentication">
-          <div className="auth-header">
-            <h1 className="auth-title">
-              {mode === 'login' ? 'Sign in to FinSight + BankPilot' : 'Create your account'}
-            </h1>
-            <p className="auth-subtitle">
-              {mode === 'login'
-                ? 'Access deterministic cash-flow analytics and governed SME dossiers.'
-                : 'Register as an SME Owner or BankPilot Analyst to begin.'}
-            </p>
-          </div>
+        <div className="auth-brand-body">
+          <span className="auth-emerald-pill">
+            <span className="auth-emerald-dot" aria-hidden="true" />
+            Human-Governed Liquidity Analytics
+          </span>
+          <h2 className="auth-brand-heading">
+            Deterministic cash clarity for SMEs and banking teams.
+          </h2>
+          <p className="auth-brand-copy">
+            Every ledger movement is computed to exact 2-decimal precision alongside calibrated
+            conformal forecast intervals—with complete provenance and zero black-box credit scores.
+          </p>
 
-          <div className="auth-mode-toggle" role="tablist" aria-label="Authentication Mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'login'}
-              className={`auth-mode-btn ${mode === 'login' ? 'active' : ''}`}
-              onClick={() => switchMode('login')}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'register'}
-              className={`auth-mode-btn ${mode === 'register' ? 'active' : ''}`}
-              onClick={() => switchMode('register')}
-            >
-              Create Account
-            </button>
-          </div>
-
-          {serverError && (
-            <div className="banner banner-error" role="alert">
-              <div className="banner-content">
-                <p className="banner-title">Authentication Error</p>
-                <p className="banner-text">{getFriendlyErrorMessage(serverError)}</p>
-              </div>
-            </div>
-          )}
-
-          <form className="auth-form" onSubmit={handleSubmit} noValidate>
-            {mode === 'register' && (
-              <div className="field">
-                <label className="field-label" htmlFor="auth-full-name">
-                  Full Name
-                </label>
-                <input
-                  id="auth-full-name"
-                  type="text"
-                  autoComplete="name"
-                  placeholder="e.g. Alex Rivera"
-                  className={`input ${fieldErrors.fullName ? 'input-error' : ''}`}
-                  value={fullName}
-                  onChange={(e) => {
-                    setFullName(e.target.value);
-                    if (fieldErrors.fullName) {
-                      setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
-                    }
-                  }}
-                />
-                {fieldErrors.fullName && <span className="field-error">{fieldErrors.fullName}</span>}
-              </div>
-            )}
-
-            <div className="field">
-              <label className="field-label" htmlFor="auth-email">
-                Email
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@company.com"
-                className={`input ${fieldErrors.email ? 'input-error' : ''}`}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (fieldErrors.email) {
-                    setFieldErrors((prev) => ({ ...prev, email: undefined }));
-                  }
-                }}
-              />
-              {fieldErrors.email && <span className="field-error">{fieldErrors.email}</span>}
-            </div>
-
-            <div className="field">
-              <label className="field-label" htmlFor="auth-password">
-                Password
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                placeholder="Minimum 8 characters"
-                className={`input ${fieldErrors.password ? 'input-error' : ''}`}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (fieldErrors.password) {
-                    setFieldErrors((prev) => ({ ...prev, password: undefined }));
-                  }
-                }}
-              />
-              {fieldErrors.password && <span className="field-error">{fieldErrors.password}</span>}
-            </div>
-
-            {mode === 'register' && (
-              <div className="field">
-                <span className="field-label" id="auth-role-label">
-                  Workspace Role
+          <ul className="auth-trust-list">
+            {TRUST_HIGHLIGHTS.map((item) => (
+              <li key={item} className="auth-trust-item">
+                <span className="auth-trust-icon" aria-hidden="true">
+                  <Check size={14} />
                 </span>
-                <div className="auth-role-grid" role="radiogroup" aria-labelledby="auth-role-label">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={role === 'SME_OWNER'}
-                    className={`auth-role-option ${role === 'SME_OWNER' ? 'selected' : ''}`}
-                    onClick={() => setRole('SME_OWNER')}
-                  >
-                    <TrendingUp size={14} aria-hidden="true" />
-                    SME Owner
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={role === 'BANK_ANALYST'}
-                    className={`auth-role-option ${role === 'BANK_ANALYST' ? 'selected' : ''}`}
-                    onClick={() => setRole('BANK_ANALYST')}
-                  >
-                    <Building2 size={14} aria-hidden="true" />
-                    BankPilot Analyst
-                  </button>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="auth-brand-footer">
+          Academic decision-support workspace: transparent arithmetic and conformal bands only.
+        </div>
+      </aside>
+
+      <main className="auth-form-panel">
+        <div className="auth-container">
+          <div className="auth-back-row">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
+              <ArrowLeft size={14} aria-hidden="true" />
+              Back to Welcome
+            </button>
+          </div>
+
+          <section className="auth-card" aria-label="Authentication">
+            <div className="auth-header">
+              <h1 className="auth-title">
+                {mode === 'login' ? 'Sign in to FinSight + BankPilot' : 'Create your account'}
+              </h1>
+              <p className="auth-subtitle">
+                {mode === 'login'
+                  ? 'Access deterministic cash-flow analytics and governed SME dossiers.'
+                  : 'Register as an SME Owner or BankPilot Analyst to begin.'}
+              </p>
+            </div>
+
+            <div className="auth-mode-toggle" role="tablist" aria-label="Authentication Mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'login'}
+                className={`auth-mode-btn ${mode === 'login' ? 'active' : ''}`}
+                onClick={() => switchMode('login')}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'register'}
+                className={`auth-mode-btn ${mode === 'register' ? 'active' : ''}`}
+                onClick={() => switchMode('register')}
+              >
+                Create Account
+              </button>
+            </div>
+
+            {serverError && (
+              <div className="banner banner-error" role="alert">
+                <div className="banner-content">
+                  <p className="banner-title">Authentication Error</p>
+                  <p className="banner-text">{getFriendlyErrorMessage(serverError)}</p>
                 </div>
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary auth-submit-btn" disabled={isBusy}>
-              {submitting
-                ? mode === 'login'
-                  ? 'Signing In…'
-                  : 'Creating Account…'
-                : mode === 'login'
-                  ? 'Sign In'
-                  : 'Create Account'}
-            </button>
-          </form>
+            <form className="auth-form" onSubmit={handleSubmit} noValidate>
+              {mode === 'register' && (
+                <div className="field">
+                  <label className="field-label" htmlFor="auth-full-name">
+                    Full Name
+                  </label>
+                  <input
+                    id="auth-full-name"
+                    type="text"
+                    autoComplete="name"
+                    placeholder="e.g. Alex Rivera"
+                    className={`input ${fieldErrors.fullName ? 'input-error' : ''}`}
+                    value={fullName}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (fieldErrors.fullName) {
+                        setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+                      }
+                    }}
+                  />
+                  {fieldErrors.fullName && <span className="field-error">{fieldErrors.fullName}</span>}
+                </div>
+              )}
 
-          <div className="auth-divider">One-Click Interactive Demo</div>
+              <div className="field">
+                <label className="field-label" htmlFor="auth-email">
+                  Email
+                </label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@company.com"
+                  className={`input ${fieldErrors.email ? 'input-error' : ''}`}
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (fieldErrors.email) {
+                      setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                    }
+                  }}
+                />
+                {fieldErrors.email && <span className="field-error">{fieldErrors.email}</span>}
+              </div>
 
-          <div className="auth-demo-grid">
-            <button
-              type="button"
-              className="btn btn-secondary auth-demo-btn"
-              onClick={() => handleDemo('SME_OWNER')}
-              disabled={isBusy}
-            >
-              {demoSubmittingRole === 'SME_OWNER' ? 'Loading…' : 'Demo as SME Owner'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary auth-demo-btn"
-              onClick={() => handleDemo('BANK_ANALYST')}
-              disabled={isBusy}
-            >
-              {demoSubmittingRole === 'BANK_ANALYST' ? 'Loading…' : 'Demo as BankPilot Analyst'}
-            </button>
-          </div>
-        </section>
-      </div>
+              <div className="field">
+                <label className="field-label" htmlFor="auth-password">
+                  Password
+                </label>
+                <input
+                  id="auth-password"
+                  type="password"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  placeholder="Minimum 8 characters"
+                  className={`input ${fieldErrors.password ? 'input-error' : ''}`}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (fieldErrors.password) {
+                      setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                    }
+                  }}
+                />
+                {fieldErrors.password && <span className="field-error">{fieldErrors.password}</span>}
+              </div>
+
+              {mode === 'register' && (
+                <div className="field">
+                  <span className="field-label" id="auth-role-label">
+                    Workspace Role
+                  </span>
+                  <div className="auth-role-grid" role="radiogroup" aria-labelledby="auth-role-label">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={role === 'SME_OWNER'}
+                      className={`auth-role-option ${role === 'SME_OWNER' ? 'selected' : ''}`}
+                      onClick={() => setRole('SME_OWNER')}
+                    >
+                      <TrendingUp size={14} aria-hidden="true" />
+                      SME Owner
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={role === 'BANK_ANALYST'}
+                      className={`auth-role-option bankpilot ${role === 'BANK_ANALYST' ? 'selected' : ''}`}
+                      onClick={() => setRole('BANK_ANALYST')}
+                    >
+                      <Building2 size={14} aria-hidden="true" />
+                      BankPilot Analyst
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <button type="submit" className="btn btn-primary auth-submit-btn" disabled={isBusy}>
+                {submitting
+                  ? mode === 'login'
+                    ? 'Signing In…'
+                    : 'Creating Account…'
+                  : mode === 'login'
+                    ? 'Sign In'
+                    : 'Create Account'}
+              </button>
+            </form>
+
+            <div className="auth-divider">One-Click Interactive Demo</div>
+
+            <div className="auth-demo-grid">
+              <button
+                type="button"
+                className="btn btn-secondary auth-demo-btn"
+                onClick={() => handleDemo('SME_OWNER')}
+                disabled={isBusy}
+              >
+                {demoSubmittingRole === 'SME_OWNER' ? 'Loading…' : 'Demo as SME Owner'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary auth-demo-btn"
+                onClick={() => handleDemo('BANK_ANALYST')}
+                disabled={isBusy}
+              >
+                {demoSubmittingRole === 'BANK_ANALYST' ? 'Loading…' : 'Demo as BankPilot Analyst'}
+              </button>
+            </div>
+          </section>
+        </div>
+      </main>
     </div>
   );
 }

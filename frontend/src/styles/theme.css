@@ -1,146 +1,94 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  /* Obsidian Canvas & Ambient Aurora */
-  --bg-canvas: #080b14;
-  --bg-canvas-deep: #0d1120;
-  --aurora-top-right: radial-gradient(
-    720px circle at 88% 8%,
-    rgba(139, 92, 246, 0.24),
-    rgba(99, 102, 241, 0.10) 42%,
-    transparent 72%
-  );
-  --aurora-bottom-left: radial-gradient(
-    680px circle at 10% 92%,
-    rgba(45, 212, 191, 0.18),
-    rgba(52, 211, 153, 0.07) 45%,
-    transparent 74%
-  );
-  --aurora-center: radial-gradient(
-    900px circle at 52% 40%,
-    rgba(99, 102, 241, 0.06),
-    transparent 70%
-  );
+  /* Porcelain Canvas & Architectural Surfaces */
+  --bg-canvas: #f8f9fb;
+  --bg-canvas-deep: #f1f5f9;
+  --bg-subtle: #f1f5f9;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-muted: #f8fafc;
 
-  /* Glass Bento Surfaces */
-  --glass-bg: rgba(255, 255, 255, 0.045);
-  --glass-bg-hover: rgba(255, 255, 255, 0.07);
-  --glass-bg-strong: rgba(255, 255, 255, 0.085);
-  --glass-bg-inset: rgba(8, 11, 20, 0.56);
-  --glass-border: rgba(255, 255, 255, 0.10);
-  --glass-border-strong: rgba(255, 255, 255, 0.18);
-  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --glass-blur: blur(20px);
+  /* Crisp Hairline Borders */
+  --border-subtle: #e2e8f0;
+  --border-default: #cbd5e1;
+  --border-strong: #94a3b8;
 
-  /* Typography & Contrast (WCAG AA on #0B0F1C) */
-  --text-primary: #f8fafc;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --text-cents: rgba(248, 250, 252, 0.56);
+  /* High-Contrast Typography */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-cents: #94a3b8;
+
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Brand & Semantic Accents */
-  --mint-400: #2dd4bf;
-  --mint-300: #34d399;
-  --mint-500: #14b8a6;
-  --violet-500: #8b5cf6;
-  --violet-400: #a78bfa;
-  --indigo-500: #6366f1;
-  --indigo-400: #818cf8;
-  --amber-500: #f59e0b;
-  --amber-300: #fcd34d;
-  --rose-500: #f43f5e;
-  --rose-300: #fda4af;
-  --pink-500: #ec4899;
-  --pink-300: #f9a8d4;
-  --sky-400: #38bdf8;
-  --sky-300: #7dd3fc;
+  /* Disciplined Brand Accents (FinSight = Institutional Cobalt) */
+  --accent-primary: #1d4ed8;
+  --accent-primary-hover: #1e40af;
+  --accent-secondary: #2563eb;
+  --accent-soft: #eff6ff;
+  --accent-soft-border: #bfdbfe;
+  --focus-ring: 0 0 0 3px rgba(29, 78, 216, 0.16);
 
-  /* Elevation & Radii */
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-card: 22px;
-  --radius-rail: 36px;
-  --shadow-xs: 0 2px 6px rgba(3, 6, 15, 0.28);
-  --shadow-sm: 0 8px 24px rgba(3, 6, 15, 0.36);
-  --shadow-md: 0 14px 36px rgba(3, 6, 15, 0.48);
-  --shadow-lg: 0 24px 52px rgba(2, 5, 14, 0.65);
+  /* Executive Slate Anchor Surface */
+  --slate-anchor: #0f172a;
+  --slate-anchor-border: #1e293b;
 
-  /* Active Workspace Accent (FinSight Violet-Indigo) */
-  --accent-primary: #8b5cf6;
-  --accent-primary-hover: #7c3aed;
-  --accent-secondary: #6366f1;
-  --accent-soft: rgba(139, 92, 246, 0.16);
-  --accent-soft-border: rgba(167, 139, 250, 0.34);
-  --focus-ring: 0 0 0 3px rgba(45, 212, 191, 0.28);
+  /* Semantic Status Palette (WCAG AA on White/Light Surfaces) */
+  --positive-ink: #065f46;
+  --positive-fg: #059669;
+  --positive-bg: #ecfdf5;
+  --positive-border: #a7f3d0;
 
-  /* Remapped Legacy Tokens (WCAG-AA dark equivalents for inline references) */
-  --bg-subtle: rgba(255, 255, 255, 0.06);
-  --surface: rgba(255, 255, 255, 0.045);
-  --surface-elevated: rgba(17, 23, 41, 0.86);
-  --surface-muted: rgba(255, 255, 255, 0.035);
+  --warning-ink: #92400e;
+  --warning-fg: #b45309;
+  --warning-bg: #fffbeb;
+  --warning-border: #fde68a;
 
-  --navy-950: #080b14;
-  --navy-900: #f8fafc;
-  --navy-800: #e2e8f0;
-  --navy-700: #cbd5e1;
-  --slate-600: #cbd5e1;
-  --slate-500: #94a3b8;
-  --slate-400: #94a3b8;
-  --border-subtle: rgba(255, 255, 255, 0.10);
-  --border-strong: rgba(255, 255, 255, 0.18);
+  --danger-ink: #9f1239;
+  --danger-fg: #be123c;
+  --danger-bg: #fff1f2;
+  --danger-border: #fecdd3;
 
-  --indigo-700: #c4b5fd;
-  --indigo-600: #a78bfa;
-  --indigo-100: rgba(139, 92, 246, 0.18);
-  --indigo-50: rgba(139, 92, 246, 0.12);
+  --info-ink: #1e40af;
+  --info-fg: #1d4ed8;
+  --info-bg: #eff6ff;
+  --info-border: #bfdbfe;
 
-  --teal-800: #5eead4;
-  --teal-700: #2dd4bf;
-  --teal-600: #2dd4bf;
-  --teal-100: rgba(45, 212, 191, 0.16);
-  --teal-50: rgba(45, 212, 191, 0.10);
+  /* Radii & Micro-Elevation */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-card: 14px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 24px rgba(15, 23, 42, 0.05);
+  --shadow-lg: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
 
-  --green-700: #34d399;
-  --green-600: #34d399;
-  --green-100: rgba(52, 211, 153, 0.16);
-  --green-50: rgba(52, 211, 153, 0.10);
-
-  --amber-800: #fde68a;
-  --amber-700: #fcd34d;
-  --amber-600: #f59e0b;
-  --amber-100: rgba(245, 158, 11, 0.16);
-  --amber-50: rgba(245, 158, 11, 0.10);
-
-  --red-800: #fecdd3;
-  --red-700: #fda4af;
-  --red-600: #f43f5e;
-  --red-100: rgba(244, 63, 94, 0.16);
-  --red-50: rgba(244, 63, 94, 0.10);
-
-  --sky-700: #7dd3fc;
-  --sky-100: rgba(56, 189, 248, 0.16);
-  --sky-50: rgba(56, 189, 248, 0.10);
+  /* Remapped Legacy Tokens (WCAG-AA Light Values for Any Residual References) */
+  --mint-400: #047857;
+  --mint-300: #059669;
+  --mint-500: #0d9488;
+  --violet-500: #1d4ed8;
+  --violet-400: #1d4ed8;
+  --indigo-500: #1d4ed8;
+  --indigo-400: #2563eb;
+  --amber-500: #d97706;
+  --amber-300: #b45309;
+  --rose-500: #e11d48;
+  --rose-300: #be123c;
+  --sky-400: #0284c7;
+  --sky-300: #0369a1;
 }
 
+/* BankPilot Governance Workspace = Institutional Emerald */
 [data-workspace="bankpilot"] {
-  --aurora-top-right: radial-gradient(
-    740px circle at 88% 8%,
-    rgba(20, 184, 166, 0.24),
-    rgba(45, 212, 191, 0.10) 42%,
-    transparent 72%
-  );
-  --aurora-bottom-left: radial-gradient(
-    680px circle at 10% 92%,
-    rgba(52, 211, 153, 0.20),
-    rgba(99, 102, 241, 0.08) 48%,
-    transparent 74%
-  );
-  --accent-primary: #14b8a6;
-  --accent-primary-hover: #0d9488;
-  --accent-secondary: #2dd4bf;
-  --accent-soft: rgba(45, 212, 191, 0.16);
-  --accent-soft-border: rgba(45, 212, 191, 0.36);
+  --accent-primary: #047857;
+  --accent-primary-hover: #065f46;
+  --accent-secondary: #059669;
+  --accent-soft: #ecfdf5;
+  --accent-soft-border: #a7f3d0;
+  --focus-ring: 0 0 0 3px rgba(4, 120, 87, 0.16);
 }

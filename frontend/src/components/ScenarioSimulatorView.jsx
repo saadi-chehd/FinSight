@@ -592,7 +592,7 @@ export function ScenarioSimulatorView({ sme, params }) {
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <Plus size={16} color="var(--violet-400)" />
+                <Plus size={16} color="var(--accent-primary)" />
                 Create Scenario
               </h2>
               <p className="card-subtitle">
@@ -657,16 +657,7 @@ export function ScenarioSimulatorView({ sme, params }) {
 
             {kind === 'LATE_PAYMENT' && (
               <div className="section-stack" style={{ gap: 12 }}>
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid rgba(255, 255, 255, 0.10)',
-                    background: 'rgba(255, 255, 255, 0.04)',
-                    backdropFilter: 'blur(12px)',
-                    WebkitBackdropFilter: 'blur(12px)',
-                  }}
-                >
+                <div className="inset-panel">
                   <div className="toolbar" style={{ marginBottom: 8 }}>
                     <div className="field" style={{ flex: '1 1 130px' }}>
                       <label className="field-label" htmlFor="scenario-invoice-asof">
@@ -955,7 +946,7 @@ export function ScenarioSimulatorView({ sme, params }) {
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <GitBranch size={16} color="var(--violet-400)" />
+                <GitBranch size={16} color="var(--accent-primary)" />
                 Saved Scenarios ({scenarios.length})
               </h2>
               <p className="card-subtitle">
@@ -1374,9 +1365,9 @@ export function ScenarioSimulatorView({ sme, params }) {
                                   fontWeight: 700,
                                   color:
                                     deltaCmp > 0
-                                      ? '#34d399'
+                                      ? '#059669'
                                       : deltaCmp < 0
-                                        ? '#fda4af'
+                                        ? '#BE123C'
                                         : 'var(--text-muted)',
                                 }}
                               >

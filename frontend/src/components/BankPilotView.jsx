@@ -646,7 +646,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <Building2 size={17} color="var(--mint-400)" />
+                <Building2 size={17} color="var(--accent-primary)" />
                 Multi-SME Portfolio Comparison
               </h2>
               <p className="card-subtitle">
@@ -704,7 +704,16 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
           )}
 
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table bankpilot-table">
+              <colgroup>
+                <col className="bp-col-sme" />
+                <col className="bp-col-inputs" />
+                <col className="bp-col-cash" />
+                <col className="bp-col-warn" />
+                <col className="bp-col-overdue" />
+                <col className="bp-col-forecast" />
+                <col className="bp-col-actions" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>SME &amp; Currency</th>
@@ -762,8 +771,8 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
 
                       <td>
                         <div className="bankpilot-inputs-stack">
-                          <div className="field">
-                            <span className="bankpilot-stat-tag">Opening Date</span>
+                          <div className="bankpilot-input-row">
+                            <span className="bankpilot-stat-tag">Open</span>
                             <input
                               type="date"
                               aria-label={`Opening date for ${sme.name}`}
@@ -772,12 +781,26 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                               onChange={(e) => updateRowDraft(sme.id, 'openingDate', e.target.value)}
                             />
                             {rowErrors.openingDate && (
-                              <span className="field-error">{rowErrors.openingDate}</span>
+                              <span className="field-error bankpilot-input-error">{rowErrors.openingDate}</span>
                             )}
                           </div>
 
-                          <div className="field">
-                            <span className="bankpilot-stat-tag">Opening Cash</span>
+                          <div className="bankpilot-input-row">
+                            <span className="bankpilot-stat-tag">End</span>
+                            <input
+                              type="date"
+                              aria-label={`End date for ${sme.name}`}
+                              className={`input ${rowErrors.endDate ? 'input-error' : ''}`}
+                              value={draft.endDate}
+                              onChange={(e) => updateRowDraft(sme.id, 'endDate', e.target.value)}
+                            />
+                            {rowErrors.endDate && (
+                              <span className="field-error bankpilot-input-error">{rowErrors.endDate}</span>
+                            )}
+                          </div>
+
+                          <div className="bankpilot-input-row">
+                            <span className="bankpilot-stat-tag">Cash</span>
                             <input
                               type="text"
                               inputMode="decimal"
@@ -788,20 +811,8 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                               onChange={(e) => updateRowDraft(sme.id, 'openingAmount', e.target.value)}
                             />
                             {rowErrors.openingAmount && (
-                              <span className="field-error">{rowErrors.openingAmount}</span>
+                              <span className="field-error bankpilot-input-error">{rowErrors.openingAmount}</span>
                             )}
-                          </div>
-
-                          <div className="field">
-                            <span className="bankpilot-stat-tag">End Date</span>
-                            <input
-                              type="date"
-                              aria-label={`End date for ${sme.name}`}
-                              className={`input ${rowErrors.endDate ? 'input-error' : ''}`}
-                              value={draft.endDate}
-                              onChange={(e) => updateRowDraft(sme.id, 'endDate', e.target.value)}
-                            />
-                            {rowErrors.endDate && <span className="field-error">{rowErrors.endDate}</span>}
                           </div>
                         </div>
                       </td>
@@ -981,10 +992,10 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                       </td>
 
                       <td className="no-print">
-                        <div className="btn-row" style={{ flexWrap: 'nowrap' }}>
+                        <div className="bankpilot-actions-col">
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-secondary btn-xs"
                             onClick={() => handleAnalyzeRow(sme)}
                             disabled={isRowLoading}
                           >
@@ -992,7 +1003,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
                           </button>
                           <button
                             type="button"
-                            className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
+                            className={`btn btn-xs ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
                             onClick={() => openDossierFor(sme.id)}
                           >
                             Open Dossier
@@ -1013,7 +1024,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
           <div className="card-header" style={{ marginBottom: 0 }}>
             <div>
               <h2 className="card-title">
-                <FileText size={17} color="var(--mint-400)" />
+                <FileText size={17} color="var(--accent-primary)" />
                 Human-Governed Review Dossier — {dossierSme.name}
               </h2>
               <p className="card-subtitle">
@@ -1297,7 +1308,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
               <div className="grid-2">
                 <div>
                   <h3 className="card-title" style={{ fontSize: 14, marginBottom: 10 }}>
-                    <CheckSquare size={15} color="var(--mint-400)" />
+                    <CheckSquare size={15} color="var(--accent-primary)" />
                     Structured Analyst Review Checklist
                   </h3>
                   <div className="section-stack" style={{ gap: 8 }}>

@@ -83,14 +83,7 @@ function DirectionSummaryCard({ title, direction, totals, currency }) {
   const hasOverdue = totals.overdueCount > 0 || compareMoneyStrings(totals.overdueOutstanding, '0.00') > 0;
 
   return (
-    <div
-      className="card"
-      style={{
-        padding: '18px',
-        background: 'rgba(255, 255, 255, 0.035)',
-        borderColor: 'rgba(255, 255, 255, 0.10)',
-      }}
-    >
+    <div className="sub-card">
       <div className="card-header" style={{ marginBottom: 12 }}>
         <div>
           <h4 className="card-title" style={{ fontSize: 14.5 }}>
@@ -103,11 +96,9 @@ function DirectionSummaryCard({ title, direction, totals, currency }) {
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: isInflow ? 'rgba(45, 212, 191, 0.14)' : 'rgba(139, 92, 246, 0.16)',
-                border: isInflow
-                  ? '1px solid rgba(45, 212, 191, 0.32)'
-                  : '1px solid rgba(167, 139, 250, 0.32)',
-                color: isInflow ? 'var(--mint-400)' : 'var(--violet-400)',
+                background: isInflow ? '#ecfdf5' : '#eff6ff',
+                border: isInflow ? '1px solid #a7f3d0' : '1px solid #bfdbfe',
+                color: isInflow ? '#047857' : '#1d4ed8',
                 flexShrink: 0,
               }}
             >
@@ -128,7 +119,7 @@ function DirectionSummaryCard({ title, direction, totals, currency }) {
           <span className="kpi-value tabular-nums" style={{ fontSize: 17 }}>{totals.count}</span>
           <span
             className="kpi-meta"
-            style={totals.overdueCount > 0 ? { color: 'var(--rose-300)' } : undefined}
+            style={totals.overdueCount > 0 ? { color: 'var(--danger-fg)' } : undefined}
           >
             Overdue: {totals.overdueCount}
           </span>
@@ -148,7 +139,7 @@ function DirectionSummaryCard({ title, direction, totals, currency }) {
             className="kpi-value tabular-nums"
             style={{
               fontSize: 17,
-              color: isInflow ? 'var(--mint-400)' : 'var(--text-primary)',
+              color: isInflow ? 'var(--positive-fg)' : 'var(--text-primary)',
             }}
           >
             {formatMoneyDisplay(totals.outstanding, currency)}
@@ -654,7 +645,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
         <div className="card-header" style={{ marginBottom: 0 }}>
           <div>
             <h3 className="card-title">
-              <FileSpreadsheet size={18} color="var(--violet-400)" />
+              <FileSpreadsheet size={18} color="var(--accent-primary)" />
               Invoice Settlement &amp; Overdue Aging
             </h3>
             <p className="card-subtitle">
@@ -793,7 +784,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                             <td className="num tabular-nums">{b.overdueCount}</td>
                             <td
                               className="num tabular-nums"
-                              style={hasOverdue ? { color: 'var(--rose-300)', fontWeight: 600 } : undefined}
+                              style={hasOverdue ? { color: 'var(--danger-fg)', fontWeight: 600 } : undefined}
                             >
                               {formatMoneyDisplay(b.overdueOutstanding, summaryCurrency)}
                             </td>
@@ -1042,7 +1033,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
         <div className="card-header" style={{ marginBottom: 0 }}>
           <div>
             <h3 className="card-title">
-              <Receipt size={18} color="var(--mint-400)" />
+              <Receipt size={18} color="var(--positive-fg)" />
               Recorded Transactions Ledger
             </h3>
             <p className="card-subtitle">
@@ -1302,7 +1293,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                             className="num tabular-nums"
                             style={{
                               fontWeight: 600,
-                              color: tx.direction === 'INFLOW' ? 'var(--mint-400)' : 'var(--text-primary)',
+                              color: tx.direction === 'INFLOW' ? 'var(--positive-fg)' : 'var(--text-primary)',
                             }}
                           >
                             {formatMoneyDisplay(tx.amount, tx.currency || ledgerCurrency)}
