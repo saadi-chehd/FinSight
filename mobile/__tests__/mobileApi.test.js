@@ -29,6 +29,7 @@ jest.mock('expo-constants', () => ({
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ApiClientError,
+  chatBankPilotCopilot,
   clearAuthToken,
   clearCustomApiBaseUrl,
   demoLogin,
@@ -259,5 +260,41 @@ describe('mobileApi URL resolution, auth headers, and error handling', () => {
     );
     expect(getAuthToken()).toBe('jwt-keep-for-login-error');
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  test('chatBankPilotCopilot calls POST /api/smes/1/bankpilot/chat with Bearer header and JSON body', async () => {
+    await setAuthToken('jwt-copilot-test');
+    const mockReply = {
+      smeId: 1,
+      smeName: 'SYNTHETIC FS1-20261018-A Fictional Retail',
+      currency: 'USD',
+      reply: 'Check overdue receivables first.',
+      recommendedNextSteps: ['Review top overdue invoice'],
+      citedEvidence: { endingCash: '96934.82' },
+      engineMode: 'DETERMINISTIC_COPILOT',
+      advisoryNotice:
+        'Advisory review copilot grounded in verified ledger evidence and conditional estimates. Human analysts retain full decision accountability.',
+    };
+    global.fetch = jest.fn().mockResolvedValueOnce(mockJsonResponse(mockReply));
+
+    const payload = {
+      openingDate: '2024-01-01',
+      openingAmount: '5000.00',
+      currency: 'USD',
+      endDate: '2025-12-31',
+      model: 'ensemble_ml',
+      messages: [{ role: 'user', content: 'What should I check next for this SME?' }],
+    };
+
+    const result = await chatBankPilotCopilot(1, payload);
+
+    expect(result).toEqual(mockReply);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/smes\/1\/bankpilot\/chat$/);
+    expect(init.method).toBe('POST');
+    expect(init.headers.Authorization).toBe('Bearer jwt-copilot-test');
+    expect(init.headers['Content-Type']).toBe('application/json');
+    expect(JSON.parse(init.body)).toEqual(payload);
   });
 });

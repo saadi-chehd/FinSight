@@ -361,6 +361,28 @@ class AuthIntegrationTests extends PostgresTestSupport {
         );
     }
 
+    @Test
+    void rejectsUnauthenticatedBankPilotCopilotChat() throws Exception {
+        String payload = objectMapper.writeValueAsString(Map.of(
+            "openingDate", "2024-01-01",
+            "openingAmount", "5000.00",
+            "currency", "USD",
+            "endDate", "2024-01-10",
+            "model", "ensemble_ml",
+            "messages", List.of(Map.of("role", "user", "content", "What should I check next?"))
+        ));
+
+        assertApiError(
+            mockMvc.perform(post("/api/smes/1/bankpilot/chat")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload))
+                .andExpect(status().isUnauthorized())
+                .andReturn(),
+            401,
+            "/api/smes/1/bankpilot/chat"
+        );
+    }
+
     private void assertApiError(MvcResult result, int expectedStatus, String expectedPath) throws Exception {
         String body = result.getResponse().getContentAsString();
         JsonNode json = objectMapper.readTree(body);
