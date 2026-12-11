@@ -341,11 +341,11 @@ export function BankPilotScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      {/* Unmistakable Frosted-Rose Governance Boundary Card */}
-      <GlassCard tone="rose">
+      {/* Clean Frosted-Rose Left-Accent Governance Boundary Card */}
+      <GlassCard style={styles.governanceCard}>
         <View style={styles.governanceRow}>
           <View style={styles.governanceIcon}>
-            <Ionicons name="shield-outline" size={20} color={COLORS.roseLight} />
+            <Ionicons name="shield-outline" size={20} color={COLORS.danger} />
           </View>
           <View style={styles.governanceContent}>
             <Text style={styles.governanceTitle}>Human-Governed Financial Review Boundary</Text>
@@ -356,7 +356,7 @@ export function BankPilotScreen({
 
       {smesError && smes.length === 0 && (
         <GlassCard tone="rose">
-          <Text style={styles.governanceTitle}>Unable to load SME registry</Text>
+          <Text style={styles.errorTitle}>Unable to load SME registry</Text>
           <Text style={styles.errorText}>{getFriendlyErrorMessage(smesError)}</Text>
           {onRefreshSmes && (
             <Pressable
@@ -412,7 +412,7 @@ export function BankPilotScreen({
               disabled={smesLoading}
               style={styles.miniRefresh}
             >
-              <Ionicons name="refresh" size={15} color={COLORS.mint} />
+              <Ionicons name="refresh" size={15} color={COLORS.emerald} />
               <Text style={styles.miniRefreshText}>Refresh</Text>
             </Pressable>
           )}
@@ -448,7 +448,7 @@ export function BankPilotScreen({
             disabled={!hasFs1Presets}
             style={[styles.presetBtn, !hasFs1Presets && styles.btnDisabled]}
           >
-            <Ionicons name="flask-outline" size={15} color={COLORS.amberLight} />
+            <Ionicons name="flask-outline" size={15} color={COLORS.warning} />
             <Text style={styles.presetBtnText}>Populate FS1 Presets (Demo Only)</Text>
           </Pressable>
 
@@ -459,9 +459,9 @@ export function BankPilotScreen({
             style={[styles.primaryBtn, (portfolioBusy || smes.length === 0) && styles.btnDisabled]}
           >
             {portfolioBusy ? (
-              <ActivityIndicator size="small" color={COLORS.bg} />
+              <ActivityIndicator size="small" color={COLORS.white} />
             ) : (
-              <Ionicons name="play" size={15} color={COLORS.bg} />
+              <Ionicons name="play" size={15} color={COLORS.white} />
             )}
             <Text style={styles.primaryBtnText}>
               {portfolioBusy ? 'Analyzing…' : 'Analyze Populated'}
@@ -480,7 +480,7 @@ export function BankPilotScreen({
       {smesLoading && smes.length === 0 ? (
         <GlassCard>
           <View style={styles.loadingRow}>
-            <ActivityIndicator color={COLORS.mint} />
+            <ActivityIndicator color={COLORS.emerald} />
             <Text style={styles.loadingText}>Loading SME portfolio…</Text>
           </View>
         </GlassCard>
@@ -510,7 +510,10 @@ export function BankPilotScreen({
             return (
               <GlassCard
                 key={sme.id}
-                tone={hasShortfall ? 'rose' : hasWarnings ? 'amber' : 'default'}
+                style={[
+                  hasShortfall && styles.smeCardShortfall,
+                  !hasShortfall && hasWarnings && styles.smeCardWarning,
+                ]}
               >
                 {/* SME Identity Header */}
                 <View style={styles.smeHeader}>
@@ -519,7 +522,7 @@ export function BankPilotScreen({
                     <Text style={styles.smeId}>SME #{sme.id}</Text>
                   </View>
                   <View style={styles.badgeRow}>
-                    <Badge tone="indigo">{sme.currency}</Badge>
+                    <Badge tone="cobalt">{sme.currency}</Badge>
                     {synthetic && <Badge tone="amber">SYNTHETIC</Badge>}
                   </View>
                 </View>
@@ -533,7 +536,7 @@ export function BankPilotScreen({
                         value={draft.openingDate}
                         onChangeText={(val) => updateRowDraft(sme.id, 'openingDate', val)}
                         placeholder="YYYY-MM-DD"
-                        placeholderTextColor={COLORS.textMuted}
+                        placeholderTextColor={COLORS.textCents}
                         autoCapitalize="none"
                         style={[
                           styles.input,
@@ -552,7 +555,7 @@ export function BankPilotScreen({
                         value={draft.endDate}
                         onChangeText={(val) => updateRowDraft(sme.id, 'endDate', val)}
                         placeholder="YYYY-MM-DD"
-                        placeholderTextColor={COLORS.textMuted}
+                        placeholderTextColor={COLORS.textCents}
                         autoCapitalize="none"
                         style={[
                           styles.input,
@@ -575,7 +578,7 @@ export function BankPilotScreen({
                       onChangeText={(val) => updateRowDraft(sme.id, 'openingAmount', val)}
                       keyboardType="decimal-pad"
                       placeholder="Explicit amount (never defaulted to 0.00)"
-                      placeholderTextColor={COLORS.textMuted}
+                      placeholderTextColor={COLORS.textCents}
                       style={[
                         styles.input,
                         styles.monoInput,
@@ -597,9 +600,9 @@ export function BankPilotScreen({
                     style={[styles.analyzeBtn, isRowLoading && styles.btnDisabled]}
                   >
                     {isRowLoading ? (
-                      <ActivityIndicator size="small" color={COLORS.bg} />
+                      <ActivityIndicator size="small" color={COLORS.white} />
                     ) : (
-                      <Ionicons name="analytics-outline" size={15} color={COLORS.bg} />
+                      <Ionicons name="analytics-outline" size={15} color={COLORS.white} />
                     )}
                     <Text style={styles.analyzeBtnText}>
                       {isRowLoading ? 'Analyzing…' : 'Analyze'}
@@ -707,7 +710,7 @@ export function BankPilotScreen({
                         <View style={styles.forecastData}>
                           <View style={styles.forecastModelRow}>
                             {analysis.forecast?.model?.usesOpenInvoices && (
-                              <Badge tone="mint">Invoice-Aware ML</Badge>
+                              <Badge tone="emerald">Invoice-Aware ML</Badge>
                             )}
                             <Text style={styles.forecastModelMeta}>
                               {analysis.forecast?.model?.name || selectedModel} (
@@ -779,7 +782,7 @@ export function BankPilotScreen({
                   onPress={() => setDossierSmeId(null)}
                   style={styles.modalCloseBtn}
                 >
-                  <Ionicons name="close" size={20} color={COLORS.textPrimary} />
+                  <Ionicons name="close" size={20} color={COLORS.textSecondary} />
                 </Pressable>
               </View>
 
@@ -790,9 +793,9 @@ export function BankPilotScreen({
                 {isSyntheticSme(dossierSme) && (
                   <GlassCard tone="amber">
                     <View style={styles.governanceRow}>
-                      <Ionicons name="flask-outline" size={18} color={COLORS.amberLight} />
+                      <Ionicons name="flask-outline" size={18} color={COLORS.warning} />
                       <View style={styles.governanceContent}>
-                        <Text style={styles.governanceTitle}>Synthetic Data Provenance (FS1)</Text>
+                        <Text style={styles.provenanceTitle}>Synthetic Data Provenance (FS1)</Text>
                         <Text style={styles.amberNoticeText}>
                           {dossierSme.name} uses deterministically generated synthetic records for
                           demonstration — not real SME performance or audited bank balances.
@@ -1008,9 +1011,11 @@ export function BankPilotScreen({
                           <Ionicons
                             name={checked ? 'checkbox' : 'square-outline'}
                             size={20}
-                            color={checked ? COLORS.mint : COLORS.textMuted}
+                            color={checked ? COLORS.emerald : COLORS.textMuted}
                           />
-                          <Text style={styles.checklistText}>{item.label}</Text>
+                          <Text style={[styles.checklistText, checked && styles.checklistTextChecked]}>
+                            {item.label}
+                          </Text>
                         </Pressable>
                       );
                     })}
@@ -1026,7 +1031,7 @@ export function BankPilotScreen({
                     value={dossierNotes}
                     onChangeText={(val) => updateAnalystNotes(dossierSme.id, val)}
                     placeholder="Document manual bank statement verification, status-mismatch invoice follow-up, or conformal bound notes..."
-                    placeholderTextColor={COLORS.textMuted}
+                    placeholderTextColor={COLORS.textCents}
                     textAlignVertical="top"
                     style={styles.notesInput}
                   />
@@ -1049,7 +1054,7 @@ export function BankPilotScreen({
                   onPress={handleShareBrief}
                   style={styles.shareBtn}
                 >
-                  <Ionicons name="share-outline" size={18} color={COLORS.bg} />
+                  <Ionicons name="share-outline" size={18} color={COLORS.white} />
                   <Text style={styles.shareBtnText}>Share Markdown Review Brief</Text>
                 </Pressable>
               </ScrollView>
@@ -1079,6 +1084,12 @@ const styles = StyleSheet.create({
   stack: {
     gap: SPACING.md,
   },
+  governanceCard: {
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.dangerBorder,
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.danger,
+  },
   governanceRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1088,9 +1099,9 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: COLORS.roseSoft,
+    backgroundColor: COLORS.dangerSoft,
     borderWidth: 1,
-    borderColor: COLORS.roseBorder,
+    borderColor: COLORS.dangerBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1100,7 +1111,15 @@ const styles = StyleSheet.create({
   },
   governanceTitle: {
     ...TYPOGRAPHY.h3,
-    color: COLORS.textPrimary,
+    color: COLORS.dangerInk,
+  },
+  errorTitle: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.dangerInk,
+  },
+  provenanceTitle: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.warningInk,
   },
   governanceText: {
     ...TYPOGRAPHY.body,
@@ -1154,7 +1173,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   miniRefreshText: {
-    color: COLORS.mint,
+    color: COLORS.emerald,
     fontSize: 13,
     fontWeight: '600',
   },
@@ -1167,13 +1186,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    backgroundColor: COLORS.glassInset,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceMuted,
     justifyContent: 'center',
   },
   modelChipActive: {
-    borderColor: COLORS.indigoBorder,
-    backgroundColor: COLORS.indigoSoft,
+    borderColor: COLORS.emeraldBorder,
+    backgroundColor: COLORS.emeraldSoft,
   },
   modelChipText: {
     color: COLORS.textMuted,
@@ -1181,7 +1200,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   modelChipTextActive: {
-    color: COLORS.textPrimary,
+    color: COLORS.emerald,
   },
   batchActions: {
     flexDirection: 'row',
@@ -1196,15 +1215,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.amberBorder,
-    backgroundColor: COLORS.amberSoft,
+    borderColor: COLORS.warningBorder,
+    backgroundColor: COLORS.warningSoft,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   presetBtnText: {
-    color: COLORS.amberLight,
+    color: COLORS.warning,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1214,14 +1233,14 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.emerald,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   primaryBtnText: {
-    color: COLORS.bg,
+    color: COLORS.white,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1229,12 +1248,12 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
   },
   amberNoticeText: {
-    color: COLORS.amberLight,
+    color: COLORS.warningInk,
     fontSize: 13,
     lineHeight: 18,
   },
   errorText: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     fontSize: 13,
     lineHeight: 18,
   },
@@ -1245,11 +1264,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.roseBorder,
+    borderColor: COLORS.dangerBorder,
+    backgroundColor: COLORS.surface,
     justifyContent: 'center',
   },
   inlineRetryText: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     fontWeight: '600',
     fontSize: 13,
   },
@@ -1277,6 +1297,16 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     textAlign: 'center',
     maxWidth: 320,
+  },
+  smeCardShortfall: {
+    borderColor: COLORS.dangerBorder,
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.danger,
+  },
+  smeCardWarning: {
+    borderColor: COLORS.warningBorder,
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.warningAccent,
   },
   smeHeader: {
     flexDirection: 'row',
@@ -1322,8 +1352,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
-    backgroundColor: COLORS.glassInset,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.md,
     color: COLORS.textPrimary,
     fontSize: 13,
@@ -1333,10 +1363,10 @@ const styles = StyleSheet.create({
     ...tabularNums,
   },
   inputError: {
-    borderColor: COLORS.rose,
+    borderColor: COLORS.danger,
   },
   fieldError: {
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     fontSize: 12,
   },
   smeActions: {
@@ -1348,14 +1378,14 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 44,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.emerald,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   analyzeBtnText: {
-    color: COLORS.bg,
+    color: COLORS.white,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1364,8 +1394,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
-    backgroundColor: COLORS.glassBg,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.surface,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1383,7 +1413,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
     paddingTop: SPACING.md,
     borderTopWidth: 1,
-    borderTopColor: COLORS.glassBorder,
+    borderTopColor: COLORS.border,
     gap: SPACING.sm,
   },
   indicatorGrid: {
@@ -1392,10 +1422,10 @@ const styles = StyleSheet.create({
   },
   indicatorCell: {
     flex: 1,
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     padding: SPACING.sm,
     gap: 3,
   },
@@ -1418,10 +1448,10 @@ const styles = StyleSheet.create({
     ...tabularNums,
   },
   forecastBox: {
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     padding: SPACING.sm,
     gap: 4,
   },
@@ -1459,8 +1489,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.glassBorder,
-    backgroundColor: COLORS.bgDeep,
+    borderBottomColor: COLORS.border,
+    backgroundColor: COLORS.surface,
   },
   modalTitleCol: {
     flex: 1,
@@ -1476,9 +1506,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1501,7 +1531,7 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     paddingBottom: 6,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.glassBorder,
+    borderBottomColor: COLORS.border,
   },
   provLabel: {
     ...TYPOGRAPHY.caption,
@@ -1526,15 +1556,15 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    backgroundColor: COLORS.glassInset,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceMuted,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
   },
   checklistRowChecked: {
-    borderColor: COLORS.mintBorder,
-    backgroundColor: COLORS.mintSoft,
+    borderColor: COLORS.emeraldBorder,
+    backgroundColor: COLORS.emeraldSoft,
   },
   checklistText: {
     flex: 1,
@@ -1542,12 +1572,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  checklistTextChecked: {
+    color: COLORS.emerald,
+    fontWeight: '600',
+  },
   notesInput: {
     minHeight: 112,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
-    backgroundColor: COLORS.glassInset,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.surface,
     padding: SPACING.md,
     color: COLORS.textPrimary,
     fontSize: 13,
@@ -1561,14 +1595,14 @@ const styles = StyleSheet.create({
   shareBtn: {
     minHeight: 48,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.emerald,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   shareBtnText: {
-    color: COLORS.bg,
+    color: COLORS.white,
     fontSize: 15,
     fontWeight: '700',
   },

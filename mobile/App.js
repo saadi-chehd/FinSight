@@ -29,7 +29,7 @@ import {
   isSyntheticSme,
   validateOpeningParams,
 } from './src/utils/money';
-import { COLORS, RADII, SPACING, TYPOGRAPHY, monoFont, tabularNums } from './src/theme';
+import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from './src/theme';
 import Badge from './src/components/Badge';
 import GlassCard from './src/components/GlassCard';
 import OpeningCashSheet from './src/components/OpeningCashSheet';
@@ -243,13 +243,13 @@ export default function App() {
   const isFinSightTab = activeTab === 'Overview' || activeTab === 'Invoices' || activeTab === 'Scenarios';
   const syntheticSelected = isSyntheticSme(selectedSme);
   const roleLabel = user?.role === 'BANK_ANALYST' ? 'BankPilot Analyst' : 'SME Owner';
-  const roleTone = user?.role === 'BANK_ANALYST' ? 'indigo' : 'mint';
+  const roleTone = user?.role === 'BANK_ANALYST' ? 'emerald' : 'cobalt';
 
   const renderContent = () => {
     if (bootstrapping) {
       return (
         <View style={styles.bootstrapWrap}>
-          <ActivityIndicator size="large" color={COLORS.mint} />
+          <ActivityIndicator size="large" color={COLORS.cobalt} />
           <Text style={TYPOGRAPHY.caption}>Restoring FinSight session…</Text>
         </View>
       );
@@ -290,102 +290,104 @@ export default function App() {
 
     return (
       <View style={styles.shell}>
-        {/* Top Bar */}
-        <View style={styles.topBar}>
-          <TouchableOpacity
-            style={styles.smePill}
-            onPress={() => setSmePickerVisible(true)}
-            activeOpacity={0.82}
-            accessibilityRole="button"
-          >
-            <View style={styles.smePillTextWrap}>
-              <Text style={styles.smePillName} numberOfLines={1}>
-                {selectedSme
-                  ? selectedSme.name
-                  : smesLoading
-                    ? 'Loading SMEs…'
-                    : 'Select SME'}
-              </Text>
-              <Text style={styles.smePillMeta}>
-                {selectedSme ? `${selectedSme.currency} · Tap to switch` : 'No SME selected'}
-              </Text>
-            </View>
-            <Ionicons name="chevron-down" size={16} color={COLORS.textSecondary} />
-          </TouchableOpacity>
-
-          <View style={styles.topActions}>
-            <Badge label={roleLabel} tone={roleTone} style={styles.roleBadge} />
+        {/* Crisp White Top Header Bar */}
+        <View style={styles.topHeader}>
+          <View style={styles.topBar}>
             <TouchableOpacity
-              style={styles.iconBtn}
-              onPress={handleRefreshAll}
-              accessibilityRole="button"
-              accessibilityLabel="Refresh SMEs"
-            >
-              <Ionicons
-                name="refresh-outline"
-                size={19}
-                color={smesLoading ? COLORS.mint : COLORS.textSecondary}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.iconBtn}
-              onPress={handleSignOut}
-              accessibilityRole="button"
-              accessibilityLabel="Sign Out"
-            >
-              <Ionicons name="log-out-outline" size={19} color={COLORS.textSecondary} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Provenance & Opening-Cash Strip on FinSight Tabs */}
-        {isFinSightTab && (syntheticSelected || selectedSme) ? (
-          <View style={styles.contextStripWrap}>
-            {syntheticSelected ? (
-              <GlassCard tone="amber" padding={10} style={styles.syntheticBanner}>
-                <View style={styles.syntheticRow}>
-                  <Badge label="SYNTHETIC" tone="amber" />
-                  <Text style={styles.syntheticText} numberOfLines={2}>
-                    Synthetic exercise data — not live bank or ledger records.
-                  </Text>
-                </View>
-              </GlassCard>
-            ) : null}
-
-            <TouchableOpacity
-              style={[
-                styles.openingStrip,
-                !committedParams && styles.openingStripUnset,
-              ]}
-              onPress={() => setOpeningSheetVisible(true)}
+              style={styles.smePill}
+              onPress={() => setSmePickerVisible(true)}
               activeOpacity={0.82}
               accessibilityRole="button"
             >
-              <View style={styles.openingStripLeft}>
-                <Ionicons
-                  name={committedParams ? 'wallet-outline' : 'alert-circle-outline'}
-                  size={16}
-                  color={committedParams ? COLORS.mint : COLORS.amberLight}
-                />
-                {committedParams ? (
-                  <Text style={styles.openingStripText} numberOfLines={1}>
-                    {formatMoneyDisplay(committedParams.openingAmount, committedParams.currency)}
-                    {'  ·  '}
-                    {committedParams.openingDate} → {committedParams.endDate}
-                  </Text>
-                ) : (
-                  <Text style={styles.openingStripPrompt} numberOfLines={1}>
-                    Opening cash required — tap to set explicit balance
-                  </Text>
-                )}
+              <View style={styles.smePillTextWrap}>
+                <Text style={styles.smePillName} numberOfLines={1}>
+                  {selectedSme
+                    ? selectedSme.name
+                    : smesLoading
+                      ? 'Loading SMEs…'
+                      : 'Select SME'}
+                </Text>
+                <Text style={styles.smePillMeta}>
+                  {selectedSme ? `${selectedSme.currency} · Tap to switch` : 'No SME selected'}
+                </Text>
               </View>
-              <Badge
-                label={committedParams ? 'Edit' : 'Set'}
-                tone={committedParams ? 'mint' : 'amber'}
-              />
+              <Ionicons name="chevron-down" size={16} color={COLORS.textMuted} />
             </TouchableOpacity>
+
+            <View style={styles.topActions}>
+              <Badge label={roleLabel} tone={roleTone} style={styles.roleBadge} />
+              <TouchableOpacity
+                style={styles.iconBtn}
+                onPress={handleRefreshAll}
+                accessibilityRole="button"
+                accessibilityLabel="Refresh SMEs"
+              >
+                <Ionicons
+                  name="refresh-outline"
+                  size={19}
+                  color={smesLoading ? COLORS.cobalt : COLORS.textSecondary}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.iconBtn}
+                onPress={handleSignOut}
+                accessibilityRole="button"
+                accessibilityLabel="Sign Out"
+              >
+                <Ionicons name="log-out-outline" size={19} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
           </View>
-        ) : null}
+
+          {/* Calmer Provenance & Opening-Cash Context Strip */}
+          {isFinSightTab && (syntheticSelected || selectedSme) ? (
+            <View style={styles.contextStripWrap}>
+              {syntheticSelected ? (
+                <GlassCard tone="amber" padding={9} style={styles.syntheticBanner}>
+                  <View style={styles.syntheticRow}>
+                    <Badge label="SYNTHETIC" tone="amber" />
+                    <Text style={styles.syntheticText} numberOfLines={2}>
+                      Synthetic exercise data — not live bank or ledger records.
+                    </Text>
+                  </View>
+                </GlassCard>
+              ) : null}
+
+              <TouchableOpacity
+                style={[
+                  styles.openingStrip,
+                  !committedParams && styles.openingStripUnset,
+                ]}
+                onPress={() => setOpeningSheetVisible(true)}
+                activeOpacity={0.82}
+                accessibilityRole="button"
+              >
+                <View style={styles.openingStripLeft}>
+                  <Ionicons
+                    name={committedParams ? 'wallet-outline' : 'alert-circle-outline'}
+                    size={16}
+                    color={committedParams ? COLORS.cobalt : COLORS.warning}
+                  />
+                  {committedParams ? (
+                    <Text style={styles.openingStripText} numberOfLines={1}>
+                      {formatMoneyDisplay(committedParams.openingAmount, committedParams.currency)}
+                      {'  ·  '}
+                      {committedParams.openingDate} → {committedParams.endDate}
+                    </Text>
+                  ) : (
+                    <Text style={styles.openingStripPrompt} numberOfLines={1}>
+                      Opening cash required — tap to set explicit balance
+                    </Text>
+                  )}
+                </View>
+                <Badge
+                  label={committedParams ? 'Edit' : 'Set'}
+                  tone={committedParams ? 'cobalt' : 'amber'}
+                />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+        </View>
 
         {/* Active Screen */}
         <View style={styles.screenArea}>
@@ -418,15 +420,20 @@ export default function App() {
           )}
         </View>
 
-        {/* Bottom 4-Tab Navigation Bar */}
+        {/* Crisp White Bottom 4-Tab Bar */}
         <View style={styles.tabBar}>
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
-            const activeColor = tab.id === 'BankPilot' ? COLORS.violetLight : COLORS.mint;
+            const isBankPilot = tab.id === 'BankPilot';
+            const activeColor = isBankPilot ? COLORS.emerald : COLORS.cobalt;
+            const activeBg = isBankPilot ? COLORS.emeraldSoft : COLORS.cobaltSoft;
             return (
               <TouchableOpacity
                 key={tab.id}
-                style={[styles.tabItem, active && styles.tabItemActive]}
+                style={[
+                  styles.tabItem,
+                  active && { backgroundColor: activeBg },
+                ]}
                 onPress={() => setActiveTab(tab.id)}
                 activeOpacity={0.8}
                 accessibilityRole="tab"
@@ -519,7 +526,7 @@ export default function App() {
                         <View style={styles.pickerItemInfo}>
                           <Text style={styles.pickerItemName}>{item.name}</Text>
                           <View style={styles.pickerBadges}>
-                            <Badge label={item.currency} tone="mint" />
+                            <Badge label={item.currency} tone="cobalt" />
                             {itemSynthetic ? (
                               <Badge label="SYNTHETIC" tone="amber" />
                             ) : null}
@@ -529,7 +536,7 @@ export default function App() {
                           <Ionicons
                             name="checkmark-circle"
                             size={22}
-                            color={COLORS.mint}
+                            color={COLORS.cobalt}
                           />
                         ) : null}
                       </TouchableOpacity>
@@ -547,7 +554,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         {renderContent()}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -557,7 +564,7 @@ export default function App() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.surface,
   },
   bootstrapWrap: {
     flex: 1,
@@ -569,6 +576,11 @@ const styles = StyleSheet.create({
   shell: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  topHeader: {
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
   },
   topBar: {
     flexDirection: 'row',
@@ -585,10 +597,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    borderRadius: RADII.lg,
+    borderColor: COLORS.border,
+    borderRadius: RADII.md,
     paddingHorizontal: SPACING.md,
     paddingVertical: 6,
     gap: SPACING.sm,
@@ -618,9 +630,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -642,24 +654,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '600',
-    color: COLORS.amberLight,
+    color: COLORS.warningInk,
   },
   openingStrip: {
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     borderRadius: RADII.md,
     paddingHorizontal: SPACING.md,
     paddingVertical: 6,
     gap: SPACING.sm,
   },
   openingStripUnset: {
-    borderColor: COLORS.amberBorder,
-    backgroundColor: COLORS.amberSoft,
+    borderColor: COLORS.warningBorder,
+    backgroundColor: COLORS.warningSoft,
   },
   openingStripLeft: {
     flex: 1,
@@ -679,31 +691,30 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.amberLight,
+    color: COLORS.warning,
   },
   screenArea: {
     flex: 1,
+    backgroundColor: COLORS.bg,
   },
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: COLORS.glassBorder,
-    backgroundColor: COLORS.bgDeep,
+    borderTopColor: COLORS.border,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.sm,
     paddingTop: 6,
     paddingBottom: 6,
-    gap: 4,
+    gap: 6,
+    ...SHADOWS.tabBar,
   },
   tabItem: {
     flex: 1,
-    minHeight: 52,
+    minHeight: 48,
     borderRadius: RADII.md,
     justifyContent: 'center',
     alignItems: 'center',
     gap: 3,
-  },
-  tabItemActive: {
-    backgroundColor: COLORS.glassBg,
   },
   tabLabel: {
     fontSize: 11,
@@ -717,16 +728,17 @@ const styles = StyleSheet.create({
   },
   pickerBackdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 6, 12, 0.78)',
+    backgroundColor: COLORS.backdrop,
   },
   pickerCard: {
-    backgroundColor: COLORS.bgElevated,
+    backgroundColor: COLORS.surface,
     borderRadius: RADII.card,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.border,
     padding: SPACING.lg,
     maxHeight: '72%',
     gap: SPACING.md,
+    ...SHADOWS.card,
   },
   pickerHeader: {
     flexDirection: 'row',
@@ -738,7 +750,7 @@ const styles = StyleSheet.create({
   },
   pickerErrorText: {
     fontSize: 12,
-    color: COLORS.roseLight,
+    color: COLORS.danger,
   },
   pickerList: {
     flexGrow: 0,
@@ -752,14 +764,14 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    backgroundColor: COLORS.glassBg,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceMuted,
     marginBottom: SPACING.sm,
     gap: SPACING.sm,
   },
   pickerItemSelected: {
-    borderColor: COLORS.mintBorder,
-    backgroundColor: COLORS.mintSoft,
+    borderColor: COLORS.cobaltBorder,
+    backgroundColor: COLORS.cobaltSoft,
   },
   pickerItemInfo: {
     flex: 1,

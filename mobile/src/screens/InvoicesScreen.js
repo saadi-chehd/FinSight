@@ -16,7 +16,7 @@ import {
   getInvoiceSummary,
   getTransactions,
 } from '../api/mobileApi';
-import { COLORS, RADII, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
+import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
 import {
   compareMoneyStrings,
   formatMoneyDisplay,
@@ -47,18 +47,18 @@ const TX_DIRECTION_CHIPS = [
 function statusTone(status) {
   switch (status) {
     case 'PAID':
-      return 'green';
+      return 'positive';
     case 'PARTIALLY_PAID':
-      return 'amber';
+      return 'warning';
     case 'UNPAID':
-      return 'rose';
+      return 'danger';
     default:
       return 'neutral';
   }
 }
 
 function directionTone(direction) {
-  return direction === 'INFLOW' ? 'mint' : 'indigo';
+  return direction === 'INFLOW' ? 'emerald' : 'cobalt';
 }
 
 function computeDirectionTotals(buckets, direction) {
@@ -94,14 +94,14 @@ function DirectionSummaryCard({ title, subtitle, direction, totals, currency }) 
     totals.overdueCount > 0 || compareMoneyStrings(totals.overdueOutstanding, '0.00') > 0;
 
   return (
-    <GlassCard tone={isInflow ? 'mint' : 'indigo'} padding={16}>
+    <GlassCard tone="default" padding={16}>
       <View style={styles.dirHeader}>
         <View style={styles.dirTitleRow}>
           <View style={[styles.dirIconBox, isInflow ? styles.dirIconInflow : styles.dirIconOutflow]}>
             <Ionicons
               name={isInflow ? 'arrow-down-outline' : 'arrow-up-outline'}
               size={16}
-              color={isInflow ? COLORS.mint : COLORS.violetLight}
+              color={isInflow ? COLORS.emerald : COLORS.cobalt}
             />
           </View>
           <View style={styles.dirTitleCol}>
@@ -116,7 +116,7 @@ function DirectionSummaryCard({ title, subtitle, direction, totals, currency }) 
         <View style={styles.dirCell}>
           <Text style={styles.dirCellLabel}>Count</Text>
           <Text style={styles.dirCellValue}>{totals.count}</Text>
-          <Text style={[styles.dirCellSub, totals.overdueCount > 0 && styles.textRose]}>
+          <Text style={[styles.dirCellSub, totals.overdueCount > 0 && styles.textDanger]}>
             Overdue: {totals.overdueCount}
           </Text>
         </View>
@@ -134,7 +134,7 @@ function DirectionSummaryCard({ title, subtitle, direction, totals, currency }) 
         <View style={styles.dirCell}>
           <Text style={styles.dirCellLabel}>Outstanding</Text>
           <Text
-            style={[styles.dirCellValue, isInflow && styles.textMint]}
+            style={[styles.dirCellValue, isInflow && styles.textPositive]}
             numberOfLines={1}
             adjustsFontSizeToFit
           >
@@ -145,7 +145,7 @@ function DirectionSummaryCard({ title, subtitle, direction, totals, currency }) 
         <View style={styles.dirCell}>
           <Text style={styles.dirCellLabel}>Overdue Bal.</Text>
           <Text
-            style={[styles.dirCellValue, hasOverdue && styles.textRose]}
+            style={[styles.dirCellValue, hasOverdue && styles.textDanger]}
             numberOfLines={1}
             adjustsFontSizeToFit
           >
@@ -495,7 +495,7 @@ export function InvoicesScreen({ sme, params }) {
                   if (asOfError) setAsOfError('');
                 }}
                 placeholder="2025-12-31"
-                placeholderTextColor={COLORS.textMuted}
+                placeholderTextColor={COLORS.textCents}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -518,14 +518,14 @@ export function InvoicesScreen({ sme, params }) {
                 disabled={summaryLoading}
                 accessibilityRole="button"
               >
-                <Ionicons name="flask-outline" size={15} color={COLORS.amberLight} />
+                <Ionicons name="flask-outline" size={15} color={COLORS.warning} />
                 <Text style={styles.fs1ChipText}>Use 2025-12-31 (FS1)</Text>
               </Pressable>
             )}
           </GlassCard>
 
           {summaryError && (
-            <GlassCard tone="rose">
+            <GlassCard tone="danger">
               <Text style={styles.errorTitle}>Failed to load invoice summary</Text>
               <Text style={styles.errorBody}>{getFriendlyErrorMessage(summaryError)}</Text>
               <Pressable
@@ -539,7 +539,7 @@ export function InvoicesScreen({ sme, params }) {
 
           {summaryLoading && !summary ? (
             <GlassCard style={styles.loadingCard}>
-              <ActivityIndicator size="small" color={COLORS.mint} />
+              <ActivityIndicator size="small" color={COLORS.cobalt} />
               <Text style={styles.loadingText}>Computing invoice settlement as of cutoff…</Text>
             </GlassCard>
           ) : !summary ? (
@@ -555,7 +555,7 @@ export function InvoicesScreen({ sme, params }) {
               {/* Gross-reporting policy note */}
               <GlassCard tone="inset" padding={12}>
                 <View style={styles.policyRow}>
-                  <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.mint} />
+                  <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.cobalt} />
                   <Text style={styles.policyText}>
                     Gross reporting: Receivables (INFLOW) and Payables (OUTFLOW) are never netted.
                     Overdue reflects invoices past dueDate with outstanding &gt; 0.00 as of{' '}
@@ -628,12 +628,13 @@ export function InvoicesScreen({ sme, params }) {
                 <>
                   {visibleInvoices.map((inv) => {
                     const cardTone = inv.overdue
-                      ? 'rose'
+                      ? 'danger'
                       : inv.statusMismatch
-                        ? 'amber'
+                        ? 'warning'
                         : 'default';
+                    const isInflowInv = inv.direction === 'INFLOW';
                     return (
-                      <GlassCard key={inv.id ?? inv.reference} tone={cardTone} padding={14}>
+                      <GlassCard key={inv.id ?? inv.reference} tone={cardTone} padding={16}>
                         <View style={styles.invTopRow}>
                           <Text style={styles.invRef}>{inv.reference}</Text>
                           <View style={styles.invBadgeGroup}>
@@ -650,9 +651,9 @@ export function InvoicesScreen({ sme, params }) {
                             Due <Text style={styles.monoInline}>{inv.dueDate}</Text>
                           </Text>
                           <View style={styles.invBadgeGroup}>
-                            {Boolean(inv.overdue) && <Badge tone="rose" label="OVERDUE" />}
+                            {Boolean(inv.overdue) && <Badge tone="danger" label="OVERDUE" />}
                             {Boolean(inv.statusMismatch) && (
-                              <Badge tone="amber" label="MISMATCH" />
+                              <Badge tone="warning" label="MISMATCH" />
                             )}
                           </View>
                         </View>
@@ -681,7 +682,12 @@ export function InvoicesScreen({ sme, params }) {
                             <Text
                               style={[
                                 styles.invAmtValue,
-                                inv.overdue && styles.textRose,
+                                styles.invAmtValueRight,
+                                inv.overdue
+                                  ? styles.textDanger
+                                  : isInflowInv
+                                    ? styles.textPositive
+                                    : null,
                               ]}
                             >
                               {formatMoneyDisplay(inv.outstanding, summaryCurrency)}
@@ -728,7 +734,7 @@ export function InvoicesScreen({ sme, params }) {
                     if (txValidationError) setTxValidationError('');
                   }}
                   placeholder="YYYY-MM-DD"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholderTextColor={COLORS.textCents}
                   autoCapitalize="none"
                   autoCorrect={false}
                 />
@@ -743,7 +749,7 @@ export function InvoicesScreen({ sme, params }) {
                     if (txValidationError) setTxValidationError('');
                   }}
                   placeholder="YYYY-MM-DD"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholderTextColor={COLORS.textCents}
                   autoCapitalize="none"
                   autoCorrect={false}
                 />
@@ -778,7 +784,7 @@ export function InvoicesScreen({ sme, params }) {
           </GlassCard>
 
           {txError && (
-            <GlassCard tone="rose">
+            <GlassCard tone="danger">
               <Text style={styles.errorTitle}>Failed to load transactions</Text>
               <Text style={styles.errorBody}>{getFriendlyErrorMessage(txError)}</Text>
               <Pressable
@@ -792,7 +798,7 @@ export function InvoicesScreen({ sme, params }) {
 
           {txLoading && !ledger ? (
             <GlassCard style={styles.loadingCard}>
-              <ActivityIndicator size="small" color={COLORS.mint} />
+              <ActivityIndicator size="small" color={COLORS.cobalt} />
               <Text style={styles.loadingText}>Loading recorded ledger transactions…</Text>
             </GlassCard>
           ) : !ledger ? (
@@ -810,7 +816,7 @@ export function InvoicesScreen({ sme, params }) {
                 <View style={styles.stripRow}>
                   <View style={styles.stripCell}>
                     <Text style={styles.stripLabel}>Inflows</Text>
-                    <Text style={[styles.stripVal, styles.textMint]} numberOfLines={1}>
+                    <Text style={[styles.stripVal, styles.textPositive]} numberOfLines={1}>
                       {formatMoneyDisplay(txStrip.inflows, ledgerCurrency)}
                     </Text>
                   </View>
@@ -826,9 +832,9 @@ export function InvoicesScreen({ sme, params }) {
                       style={[
                         styles.stripVal,
                         txStrip.netCmp > 0
-                          ? styles.textMint
+                          ? styles.textPositive
                           : txStrip.netCmp < 0
-                            ? styles.textRose
+                            ? styles.textDanger
                             : null,
                       ]}
                       numberOfLines={1}
@@ -887,7 +893,7 @@ export function InvoicesScreen({ sme, params }) {
                     const txCurrency = tx.currency || ledgerCurrency;
                     const rowKey = tx.id ?? `${tx.bookedDate}-${tx.transactionType}-${idx}`;
                     return (
-                      <GlassCard key={rowKey} padding={14}>
+                      <GlassCard key={rowKey} padding={16}>
                         <View style={styles.txCardRow}>
                           <View
                             style={[
@@ -898,7 +904,7 @@ export function InvoicesScreen({ sme, params }) {
                             <Ionicons
                               name={isInflow ? 'arrow-down-outline' : 'arrow-up-outline'}
                               size={16}
-                              color={isInflow ? COLORS.mint : COLORS.violetLight}
+                              color={isInflow ? COLORS.emerald : COLORS.cobalt}
                             />
                           </View>
 
@@ -916,7 +922,7 @@ export function InvoicesScreen({ sme, params }) {
                           <Text
                             style={[
                               styles.txAmount,
-                              isInflow ? styles.textMint : styles.txAmountOutflow,
+                              isInflow ? styles.textPositive : styles.txAmountOutflow,
                             ]}
                           >
                             {formatTxSignedAmount(tx.amount, tx.direction, txCurrency)}
@@ -969,9 +975,9 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
     padding: 4,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.bgSubtle,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     gap: 4,
   },
   segmentBtn: {
@@ -983,9 +989,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
   },
   segmentBtnActive: {
-    backgroundColor: COLORS.indigoSoft,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.indigoBorder,
+    borderColor: COLORS.border,
+    ...SHADOWS.subtle,
   },
   segmentText: {
     fontSize: 14,
@@ -994,7 +1001,7 @@ const styles = StyleSheet.create({
     ...tabularNums,
   },
   segmentTextActive: {
-    color: COLORS.textPrimary,
+    color: COLORS.cobalt,
   },
   pressed: {
     opacity: 0.78,
@@ -1013,9 +1020,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 44,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.inputBorder,
     paddingHorizontal: 12,
     fontFamily: monoFont,
     fontSize: 14,
@@ -1023,33 +1030,34 @@ const styles = StyleSheet.create({
     ...tabularNums,
   },
   inputError: {
-    borderColor: COLORS.roseBorder,
+    borderColor: COLORS.danger,
   },
   validationText: {
     ...TYPOGRAPHY.caption,
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     marginTop: 6,
   },
   primaryBtn: {
     minHeight: 44,
     paddingHorizontal: 18,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.cobalt,
     alignItems: 'center',
     justifyContent: 'center',
+    ...SHADOWS.subtle,
   },
   primaryBtnText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#06121A',
+    color: COLORS.white,
   },
   secondaryBtn: {
     minHeight: 44,
     paddingHorizontal: 16,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.glassStrong,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.inputBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1063,9 +1071,9 @@ const styles = StyleSheet.create({
     marginTop: SPACING.sm,
     paddingHorizontal: 14,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.amberSoft,
+    backgroundColor: COLORS.warningSoft,
     borderWidth: 1,
-    borderColor: COLORS.amberBorder,
+    borderColor: COLORS.warningBorder,
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -1074,7 +1082,7 @@ const styles = StyleSheet.create({
   fs1ChipText: {
     fontSize: 13,
     fontWeight: '600',
-    color: COLORS.amberLight,
+    color: COLORS.warning,
   },
   loadingCard: {
     flexDirection: 'row',
@@ -1087,7 +1095,7 @@ const styles = StyleSheet.create({
   },
   errorTitle: {
     ...TYPOGRAPHY.h3,
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     marginBottom: 4,
   },
   errorBody: {
@@ -1100,9 +1108,9 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingHorizontal: 16,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.glassStrong,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.inputBorder,
     justifyContent: 'center',
   },
   retryBtnText: {
@@ -1149,12 +1157,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   dirIconInflow: {
-    backgroundColor: COLORS.mintSoft,
-    borderColor: COLORS.mintBorder,
+    backgroundColor: COLORS.emeraldSoft,
+    borderColor: COLORS.emeraldBorder,
   },
   dirIconOutflow: {
-    backgroundColor: COLORS.indigoSoft,
-    borderColor: COLORS.indigoBorder,
+    backgroundColor: COLORS.cobaltSoft,
+    borderColor: COLORS.cobaltBorder,
   },
   dirGrid: {
     flexDirection: 'row',
@@ -1163,9 +1171,9 @@ const styles = StyleSheet.create({
   },
   dirCell: {
     width: '47.5%',
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: COLORS.border,
     borderRadius: RADII.sm,
     padding: 10,
   },
@@ -1195,15 +1203,15 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
   filterChipActive: {
-    backgroundColor: COLORS.indigoSoft,
-    borderColor: COLORS.indigoBorder,
+    backgroundColor: COLORS.cobaltSoft,
+    borderColor: COLORS.cobaltBorder,
   },
   filterChipText: {
     fontSize: 13,
@@ -1211,7 +1219,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   filterChipTextActive: {
-    color: COLORS.textPrimary,
+    color: COLORS.cobalt,
   },
   listHeader: {
     flexDirection: 'row',
@@ -1248,15 +1256,15 @@ const styles = StyleSheet.create({
   },
   mismatchNote: {
     ...TYPOGRAPHY.caption,
-    color: COLORS.amberLight,
+    color: COLORS.warning,
     marginBottom: 8,
   },
   invAmountsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingTop: 8,
+    paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    borderTopColor: COLORS.border,
     gap: 8,
   },
   invAmtCol: {
@@ -1277,19 +1285,24 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     ...tabularNums,
   },
+  invAmtValueRight: {
+    textAlign: 'right',
+    fontWeight: '700',
+  },
   loadMoreBtn: {
     minHeight: 48,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.glassStrong,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.inputBorder,
     alignItems: 'center',
     justifyContent: 'center',
+    ...SHADOWS.subtle,
   },
   loadMoreText: {
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.mint,
+    color: COLORS.cobalt,
   },
   txDatesRow: {
     flexDirection: 'row',
@@ -1351,16 +1364,17 @@ const styles = StyleSheet.create({
   txAmount: {
     fontSize: 14.5,
     fontWeight: '700',
+    textAlign: 'right',
     ...tabularNums,
   },
   txAmountOutflow: {
     color: COLORS.textPrimary,
   },
-  textMint: {
-    color: COLORS.mint,
+  textPositive: {
+    color: COLORS.positive,
   },
-  textRose: {
-    color: COLORS.roseLight,
+  textDanger: {
+    color: COLORS.danger,
   },
 });
 

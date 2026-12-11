@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADII, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
+import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
 import { getFs1PresetForSme, isSyntheticSme, validateOpeningParams } from '../utils/money';
 import Badge from './Badge';
 import GlassCard from './GlassCard';
@@ -158,7 +158,7 @@ export function OpeningCashSheet({
               >
                 <View style={styles.presetTop}>
                   <View style={styles.presetTitleRow}>
-                    <Ionicons name="sparkles-outline" size={16} color={COLORS.amberLight} />
+                    <Ionicons name="flask-outline" size={16} color={COLORS.warning} />
                     <Text style={styles.presetTitle}>Load FS1 Synthetic Preset</Text>
                   </View>
                   <Badge label={fs1Preset.key} tone="amber" />
@@ -172,7 +172,7 @@ export function OpeningCashSheet({
             <View style={styles.fieldGroup}>
               <View style={styles.labelRow}>
                 <Text style={TYPOGRAPHY.label}>Opening Amount</Text>
-                <Badge label={`${smeCurrency} · Read-only`} tone="mint" />
+                <Badge label={`${smeCurrency} · Read-only`} tone="cobalt" />
               </View>
               <View
                 style={[
@@ -189,7 +189,7 @@ export function OpeningCashSheet({
                     clearFieldError('openingAmount');
                   }}
                   placeholder="Enter exact amount (e.g. 5000.00)"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholderTextColor={COLORS.textCents}
                   keyboardType="decimal-pad"
                   autoCorrect={false}
                   autoCapitalize="none"
@@ -221,7 +221,7 @@ export function OpeningCashSheet({
                     clearFieldError('openingDate');
                   }}
                   placeholder="YYYY-MM-DD"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholderTextColor={COLORS.textCents}
                   autoCorrect={false}
                   autoCapitalize="none"
                 />
@@ -244,7 +244,7 @@ export function OpeningCashSheet({
                     clearFieldError('endDate');
                   }}
                   placeholder="YYYY-MM-DD"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholderTextColor={COLORS.textCents}
                   autoCorrect={false}
                   autoCapitalize="none"
                 />
@@ -286,27 +286,28 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 6, 12, 0.76)',
+    backgroundColor: COLORS.backdrop,
   },
   sheet: {
-    backgroundColor: COLORS.bgElevated,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     borderTopWidth: 1,
     borderLeftWidth: 1,
     borderRightWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.border,
     paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.xxl,
     maxHeight: '88%',
+    ...SHADOWS.sheet,
   },
   handle: {
     alignSelf: 'center',
-    width: 42,
+    width: 40,
     height: 4,
     borderRadius: 99,
-    backgroundColor: COLORS.glassBorderStrong,
+    backgroundColor: COLORS.borderStrong,
     marginBottom: SPACING.md,
   },
   headerRow: {
@@ -324,9 +325,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.bgSubtle,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -346,11 +347,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     lineHeight: 17,
-    color: COLORS.amberLight,
+    color: COLORS.warningInk,
   },
   presetButton: {
-    backgroundColor: COLORS.amberSoft,
-    borderColor: COLORS.amberBorder,
+    backgroundColor: COLORS.warningSoft,
+    borderColor: COLORS.warningBorder,
     borderWidth: 1,
     borderRadius: RADII.lg,
     padding: SPACING.md,
@@ -373,7 +374,7 @@ const styles = StyleSheet.create({
   presetTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.amberLight,
+    color: COLORS.warning,
   },
   presetMeta: {
     fontSize: 12,
@@ -393,9 +394,9 @@ const styles = StyleSheet.create({
   amountInputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.inputBorder,
     borderRadius: RADII.md,
     minHeight: 50,
     paddingHorizontal: SPACING.md,
@@ -405,7 +406,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     fontFamily: monoFont,
-    color: COLORS.mint,
+    color: COLORS.cobalt,
   },
   amountInput: {
     flex: 1,
@@ -425,9 +426,9 @@ const styles = StyleSheet.create({
     gap: SPACING.xs + 2,
   },
   input: {
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.inputBorder,
     borderRadius: RADII.md,
     minHeight: 46,
     paddingHorizontal: SPACING.md,
@@ -439,11 +440,12 @@ const styles = StyleSheet.create({
     ...tabularNums,
   },
   inputErrorBorder: {
-    borderColor: COLORS.rose,
+    borderColor: COLORS.dangerAccent,
+    backgroundColor: COLORS.dangerSoft,
   },
   errorText: {
     fontSize: 12,
-    color: COLORS.roseLight,
+    color: COLORS.danger,
     lineHeight: 16,
   },
   actionsRow: {
@@ -455,9 +457,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 48,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.borderStrong,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -470,14 +472,14 @@ const styles = StyleSheet.create({
     flex: 2,
     minHeight: 48,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.cobalt,
     justifyContent: 'center',
     alignItems: 'center',
   },
   applyButtonText: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#042F2E',
+    color: COLORS.white,
   },
 });
 

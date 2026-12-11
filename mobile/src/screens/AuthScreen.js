@@ -24,7 +24,7 @@ import {
   setAuthToken,
   setCustomApiBaseUrl,
 } from '../api/mobileApi';
-import { COLORS, RADII, SPACING, TYPOGRAPHY, monoFont } from '../theme';
+import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont } from '../theme';
 import Badge from '../components/Badge';
 import GlassCard from '../components/GlassCard';
 
@@ -147,14 +147,14 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
   const handleSaveServerUrl = async () => {
     const trimmed = serverUrlInput.trim();
     if (!trimmed) {
-      setUrlFeedback({ tone: 'rose', text: 'Enter a URL or tap Reset to use the default.' });
+      setUrlFeedback({ tone: 'danger', text: 'Enter a URL or tap Reset to use the default.' });
       return;
     }
     const saved = await setCustomApiBaseUrl(trimmed);
     const nextUrl = getApiBaseUrl();
     setServerUrlInput(saved || nextUrl);
     setActiveApiUrl(nextUrl);
-    setUrlFeedback({ tone: 'mint', text: `Saved server URL: ${nextUrl}` });
+    setUrlFeedback({ tone: 'positive', text: `Saved server URL: ${nextUrl}` });
   };
 
   const handleResetServerUrl = async () => {
@@ -172,12 +172,12 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
       const health = await getBackendHealth();
       const statusLabel = health?.status ? String(health.status) : 'OK';
       setUrlFeedback({
-        tone: 'mint',
+        tone: 'positive',
         text: `Connected (${statusLabel}) at ${getApiBaseUrl()}`,
       });
     } catch (err) {
       setUrlFeedback({
-        tone: 'rose',
+        tone: 'danger',
         text: getFriendlyErrorMessage(err),
       });
     } finally {
@@ -211,7 +211,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
           ) : (
             <View />
           )}
-          <Badge label="FinSight + BankPilot" tone="mint" />
+          <Badge label="FinSight + BankPilot" tone="cobalt" />
         </View>
 
         <View style={styles.titleBlock}>
@@ -270,7 +270,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                   clearFieldError('fullName');
                 }}
                 placeholder="Alex Morgan"
-                placeholderTextColor={COLORS.textMuted}
+                placeholderTextColor={COLORS.textCents}
                 autoCapitalize="words"
                 editable={!isBusy}
               />
@@ -290,7 +290,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                 clearFieldError('email');
               }}
               placeholder="name@company.com"
-              placeholderTextColor={COLORS.textMuted}
+              placeholderTextColor={COLORS.textCents}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -317,7 +317,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                   clearFieldError('password');
                 }}
                 placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter password'}
-                placeholderTextColor={COLORS.textMuted}
+                placeholderTextColor={COLORS.textCents}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -348,7 +348,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                 <TouchableOpacity
                   style={[
                     styles.roleChip,
-                    role === 'SME_OWNER' && styles.roleChipMint,
+                    role === 'SME_OWNER' && styles.roleChipCobalt,
                   ]}
                   onPress={() => {
                     setRole('SME_OWNER');
@@ -360,7 +360,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                   <Text
                     style={[
                       styles.roleChipText,
-                      role === 'SME_OWNER' && styles.roleChipTextMint,
+                      role === 'SME_OWNER' && styles.roleChipTextCobalt,
                     ]}
                   >
                     SME Owner
@@ -370,7 +370,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                 <TouchableOpacity
                   style={[
                     styles.roleChip,
-                    role === 'BANK_ANALYST' && styles.roleChipIndigo,
+                    role === 'BANK_ANALYST' && styles.roleChipEmerald,
                   ]}
                   onPress={() => {
                     setRole('BANK_ANALYST');
@@ -382,7 +382,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                   <Text
                     style={[
                       styles.roleChipText,
-                      role === 'BANK_ANALYST' && styles.roleChipTextIndigo,
+                      role === 'BANK_ANALYST' && styles.roleChipTextEmerald,
                     ]}
                   >
                     BankPilot Analyst
@@ -396,7 +396,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
           ) : null}
 
           {apiError ? (
-            <GlassCard tone="rose" padding={12}>
+            <GlassCard tone="danger" padding={12}>
               <Text style={styles.errorText}>{apiError}</Text>
             </GlassCard>
           ) : null}
@@ -409,7 +409,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
             accessibilityRole="button"
           >
             {submitting ? (
-              <ActivityIndicator size="small" color="#042F2E" />
+              <ActivityIndicator size="small" color={COLORS.white} />
             ) : (
               <Text style={styles.submitBtnText}>
                 {mode === 'signin' ? 'Sign In' : 'Create Account'}
@@ -418,40 +418,40 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
           </TouchableOpacity>
         </GlassCard>
 
-        <GlassCard tone="indigo" padding={16} style={styles.demoCard}>
+        <GlassCard tone="default" padding={16} style={styles.demoCard}>
           <View style={styles.demoHeader}>
             <Text style={TYPOGRAPHY.h3}>One-Click Demo Access</Text>
-            <Badge label="DEMO" tone="indigo" />
+            <Badge label="DEMO" tone="cobalt" />
           </View>
           <Text style={TYPOGRAPHY.caption}>
             Explore live SME cash-flow & BankPilot workspaces immediately.
           </Text>
           <View style={styles.demoButtons}>
             <TouchableOpacity
-              style={[styles.demoBtn, styles.demoBtnMint]}
+              style={[styles.demoBtn, styles.demoBtnCobalt]}
               onPress={() => handleDemo('SME_OWNER')}
               disabled={isBusy}
               activeOpacity={0.82}
               accessibilityRole="button"
             >
               {demoBusyRole === 'SME_OWNER' ? (
-                <ActivityIndicator size="small" color={COLORS.mint} />
+                <ActivityIndicator size="small" color={COLORS.cobalt} />
               ) : (
-                <Text style={styles.demoBtnMintText}>Demo SME Owner</Text>
+                <Text style={styles.demoBtnCobaltText}>Demo SME Owner</Text>
               )}
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.demoBtn, styles.demoBtnIndigo]}
+              style={[styles.demoBtn, styles.demoBtnEmerald]}
               onPress={() => handleDemo('BANK_ANALYST')}
               disabled={isBusy}
               activeOpacity={0.82}
               accessibilityRole="button"
             >
               {demoBusyRole === 'BANK_ANALYST' ? (
-                <ActivityIndicator size="small" color={COLORS.violetLight} />
+                <ActivityIndicator size="small" color={COLORS.emerald} />
               ) : (
-                <Text style={styles.demoBtnIndigoText}>Demo BankPilot Analyst</Text>
+                <Text style={styles.demoBtnEmeraldText}>Demo BankPilot Analyst</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -490,7 +490,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                 value={serverUrlInput}
                 onChangeText={setServerUrlInput}
                 placeholder={defaultApiUrl}
-                placeholderTextColor={COLORS.textMuted}
+                placeholderTextColor={COLORS.textCents}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
@@ -517,7 +517,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                   accessibilityRole="button"
                 >
                   {testingHealth ? (
-                    <ActivityIndicator size="small" color={COLORS.mint} />
+                    <ActivityIndicator size="small" color={COLORS.cobalt} />
                   ) : (
                     <Text style={styles.serverTestText}>Test Connection</Text>
                   )}
@@ -527,10 +527,10 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
                 <Text
                   style={[
                     styles.urlFeedbackText,
-                    urlFeedback.tone === 'mint'
-                      ? { color: COLORS.mint }
-                      : urlFeedback.tone === 'rose'
-                        ? { color: COLORS.roseLight }
+                    urlFeedback.tone === 'positive'
+                      ? { color: COLORS.positive }
+                      : urlFeedback.tone === 'danger'
+                        ? { color: COLORS.danger }
                         : { color: COLORS.textSecondary },
                   ]}
                 >
@@ -579,9 +579,9 @@ const styles = StyleSheet.create({
   },
   segmented: {
     flexDirection: 'row',
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.bgSubtle,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.border,
     borderRadius: RADII.lg,
     padding: 4,
     gap: 4,
@@ -594,9 +594,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   segmentBtnActive: {
-    backgroundColor: COLORS.glassStrong,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorderStrong,
+    borderColor: COLORS.border,
+    ...SHADOWS.subtle,
   },
   segmentText: {
     fontSize: 14,
@@ -604,7 +605,7 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   segmentTextActive: {
-    color: COLORS.textPrimary,
+    color: COLORS.cobalt,
   },
   formCard: {
     gap: SPACING.md,
@@ -615,9 +616,9 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 46,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.inputBorder,
     paddingHorizontal: SPACING.md,
     color: COLORS.textPrimary,
     fontSize: 15,
@@ -631,9 +632,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 46,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.glassInset,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.inputBorder,
     paddingLeft: SPACING.md,
   },
   passwordInput: {
@@ -649,12 +650,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   inputError: {
-    borderColor: COLORS.rose,
+    borderColor: COLORS.danger,
   },
   errorText: {
     fontSize: 12,
     lineHeight: 17,
-    color: COLORS.roseLight,
+    color: COLORS.danger,
   },
   roleRow: {
     flexDirection: 'row',
@@ -665,43 +666,44 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    backgroundColor: COLORS.glassBg,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.surface,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: SPACING.sm,
   },
-  roleChipMint: {
-    backgroundColor: COLORS.mintSoft,
-    borderColor: COLORS.mintBorder,
+  roleChipCobalt: {
+    backgroundColor: COLORS.cobaltSoft,
+    borderColor: COLORS.cobaltBorder,
   },
-  roleChipIndigo: {
-    backgroundColor: COLORS.indigoSoft,
-    borderColor: COLORS.indigoBorder,
+  roleChipEmerald: {
+    backgroundColor: COLORS.emeraldSoft,
+    borderColor: COLORS.emeraldBorder,
   },
   roleChipText: {
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
-  roleChipTextMint: {
-    color: COLORS.mint,
+  roleChipTextCobalt: {
+    color: COLORS.cobalt,
   },
-  roleChipTextIndigo: {
-    color: COLORS.violetLight,
+  roleChipTextEmerald: {
+    color: COLORS.emerald,
   },
   submitBtn: {
     minHeight: 50,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.mint,
+    backgroundColor: COLORS.cobalt,
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 4,
+    ...SHADOWS.subtle,
   },
   submitBtnText: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#042F2E',
+    color: COLORS.white,
   },
   btnDisabled: {
     opacity: 0.7,
@@ -728,24 +730,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: SPACING.sm,
   },
-  demoBtnMint: {
-    backgroundColor: COLORS.mintSoft,
-    borderColor: COLORS.mintBorder,
+  demoBtnCobalt: {
+    backgroundColor: COLORS.cobaltSoft,
+    borderColor: COLORS.cobaltBorder,
   },
-  demoBtnIndigo: {
-    backgroundColor: COLORS.glassStrong,
-    borderColor: COLORS.indigoBorder,
+  demoBtnEmerald: {
+    backgroundColor: COLORS.emeraldSoft,
+    borderColor: COLORS.emeraldBorder,
   },
-  demoBtnMintText: {
+  demoBtnCobaltText: {
     fontSize: 13,
     fontWeight: '700',
-    color: COLORS.mint,
+    color: COLORS.cobalt,
     textAlign: 'center',
   },
-  demoBtnIndigoText: {
+  demoBtnEmeraldText: {
     fontSize: 13,
     fontWeight: '700',
-    color: COLORS.violetLight,
+    color: COLORS.emerald,
     textAlign: 'center',
   },
   serverCard: {
@@ -790,16 +792,16 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.glassBg,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.glassBorder,
+    borderColor: COLORS.inputBorder,
     justifyContent: 'center',
     alignItems: 'center',
   },
   serverTestBtn: {
     flex: 1,
-    backgroundColor: COLORS.mintSoft,
-    borderColor: COLORS.mintBorder,
+    backgroundColor: COLORS.cobaltSoft,
+    borderColor: COLORS.cobaltBorder,
   },
   serverActionText: {
     fontSize: 13,
@@ -809,7 +811,7 @@ const styles = StyleSheet.create({
   serverTestText: {
     fontSize: 13,
     fontWeight: '700',
-    color: COLORS.mint,
+    color: COLORS.cobalt,
   },
   urlFeedbackText: {
     fontSize: 12,
