@@ -28,9 +28,9 @@ FinSight enforces deny-by-default authentication, role-based access control (`RB
    - Reserved demo addresses (`sme@finsight.local`, `analyst@bankpilot.local`) are permanently blocked from `POST /api/auth/register` (`403 RESERVED_DEMO_EMAIL`), password `POST /api/auth/login` (`401`), and `AdminProvisioningCli`.
    - When explicitly enabled for development/demo environments (`AUTH_DEMO_ENABLED=true`):
      - Demo sessions have a short TTL (`auth.demo-session-ttl-minutes`, default `30` minutes) and verify existing role parity (`409 DEMO_ACCOUNT_ROLE_MISMATCH` if altered).
-     - `demoLogin` purges invalid non-synthetic/mismatched `user_smes` rows before issuing a session, and every read/BankPilot check enforces synthetic-only isolation (`smes.name LIKE 'SYNTHETIC FS1-%'`).
+     - `demoLogin` purges invalid non-synthetic/mismatched `user_smes` rows before issuing a session, and every read/BankPilot check enforces immutable `is_synthetic = TRUE` isolation (`smes_immutable_is_synthetic_trg` in `V5`).
      - Demo sessions are read-only (`403 FORBIDDEN` on scenario mutations) and force BankPilot Copilot onto `DETERMINISTIC_COPILOT` so demo sessions never consume external Gemini quota.
-     - **Phase 2 Security Gate (Immutable Synthetic Marker — Blocker Before Any SME Creation/Renaming):** The `smes.name LIKE 'SYNTHETIC FS1-%'` filter is strictly temporary because Phase 1 has no SME write API. Before Phase 2 introduces SME creation or renaming, a new Flyway migration **must** add an immutable `is_synthetic BOOLEAN NOT NULL DEFAULT FALSE` (or equivalent trusted DB marker) to `smes`, backfill `TRUE` only for existing synthetic demo records, guarantee user-created SMEs always have `is_synthetic = FALSE`, and switch all demo queries (`UserSmeRepository`) to rely solely on that immutable marker instead of `smes.name`.
+     - **Immutable Synthetic Marker (`V5` Completed):** `V5__immutable_synthetic_sme_marker.sql` replaced temporary `SYNTHETIC FS1-%` name-prefix checks with an immutable `smes.is_synthetic BOOLEAN NOT NULL DEFAULT FALSE` column protected by database trigger `smes_immutable_is_synthetic_trg`. User-created SMEs always default to `FALSE` and cannot be flagged `TRUE` by user input or updates.
 
 5. **Client Token Storage:**
    - **Mobile (`mobile/src/api/mobileApi.js`):** Tokens are stored in `expo-secure-store` (iOS Keychain / Android Keystore). Any legacy plaintext `AsyncStorage` token is migrated to `SecureStore` on startup and removed from `AsyncStorage`. Logout deletes both.
@@ -157,7 +157,13 @@ npm --prefix frontend test
 npm --prefix mobile test
 ```
 
-## 9. Remaining Limitations (Out of Phase 1 Scope)
+## 9. Phase 2 Write Authorization & Real-vs-Demo Isolation
+
+- `SmeAuthorizationService.requireSmeCreationAccess(user)`: allows `POST /api/smes` exclusively for non-demo `SME_OWNER` accounts (`403 FORBIDDEN` for `BANK_ANALYST` and demo sessions). Created SMEs always persist `is_synthetic = FALSE` regardless of any client payload field.
+- `SmeAuthorizationService.requireSmeWriteAccess(user, smeId)`: enforces non-demo `SME_OWNER` role plus `OWNER` assignment in `user_smes` where `smes.is_synthetic = FALSE` across SME updates/archiving, opening balance updates, invoices, invoice payments, and transactions. Operational mutations reject archived SMEs (`archived_at IS NOT NULL`) with `409 CONFLICT`.
+- New registered `SME_OWNER` accounts start empty (zero SMEs) and never see synthetic demo SMEs; demo accounts remain restricted to `is_synthetic = TRUE` records and cannot read or mutate real SMEs.
+
+## 10. Remaining Limitations (Out of Scope)
 
 - Web frontend still holds opaque Bearer tokens in `localStorage` (pending migration to `HttpOnly; Secure; SameSite` cookies or BFF session proxy).
 - `RateLimitService` uses per-instance in-memory sliding windows (multi-instance deployments would require Redis-backed buckets).

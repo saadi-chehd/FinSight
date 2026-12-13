@@ -3,15 +3,28 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  Ban,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   Download,
   FileSpreadsheet,
   FlaskConical,
+  Plus,
   Receipt,
   Search,
+  X,
 } from 'lucide-react';
-import { getInvoiceSummary, getTransactions } from '../api/finsightApi';
+import {
+  cancelInvoice,
+  createInvoice,
+  createTransaction,
+  getAgingReport,
+  getInvoiceSummary,
+  getTransactions,
+  recordInvoicePayment,
+  voidTransaction,
+} from '../api/finsightApi';
 import {
   compareMoneyStrings,
   exportCsv,
@@ -20,6 +33,7 @@ import {
   isValidIsoDate,
   subtractMoneyStrings,
   sumMoneyStrings,
+  validateMoneyInput,
 } from '../utils/money';
 import {
   ApiErrorAlert,
@@ -191,13 +205,21 @@ function PaginationBar({ page, totalPages, totalItems, itemLabel, onPageChange }
   );
 }
 
-export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = '', defaultTo = '' }) {
+export function InvoicesLedgerView({
+  sme,
+  canWrite = false,
+  defaultAsOfDate = '',
+  defaultFrom = '',
+  defaultTo = '',
+  onDataChanged = null,
+}) {
   const [activeSection, setActiveSection] = useState('invoices');
 
   // Section A state: Invoice Settlement & Overdue Aging
   const [asOfDate, setAsOfDate] = useState(() => defaultAsOfDate || '');
   const [asOfValidationError, setAsOfValidationError] = useState('');
   const [summary, setSummary] = useState(null);
+  const [agingReport, setAgingReport] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState(null);
   const [invoiceFilters, setInvoiceFilters] = useState(INITIAL_INVOICE_FILTERS);
@@ -212,6 +234,42 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
   const [ledgerError, setLedgerError] = useState(null);
   const [ledgerFilters, setLedgerFilters] = useState(INITIAL_LEDGER_FILTERS);
   const [ledgerPage, setLedgerPage] = useState(1);
+
+  // Phase 2 write modal & inline mutation states
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
+  const [invForm, setInvForm] = useState({
+    reference: '',
+    direction: 'INFLOW',
+    counterparty: '',
+    issueDate: '',
+    dueDate: '',
+    subtotal: '',
+    taxAmount: '0.00',
+    notes: '',
+  });
+  const [invFormErrors, setInvFormErrors] = useState({});
+  const [invSubmitError, setInvSubmitError] = useState(null);
+  const [invSubmitting, setInvSubmitting] = useState(false);
+
+  const [paymentModalInv, setPaymentModalInv] = useState(null);
+  const [payForm, setPayForm] = useState({ bookedDate: '', amount: '', description: '' });
+  const [payFormErrors, setPayFormErrors] = useState({});
+  const [paySubmitError, setPaySubmitError] = useState(null);
+  const [paySubmitting, setPaySubmitting] = useState(false);
+
+  const [txModalOpen, setTxModalOpen] = useState(false);
+  const [txForm, setTxForm] = useState({
+    bookedDate: '',
+    direction: 'INFLOW',
+    transactionType: 'CUSTOMER_RECEIPT',
+    amount: '',
+    description: '',
+  });
+  const [txFormErrors, setTxFormErrors] = useState({});
+  const [txSubmitError, setTxSubmitError] = useState(null);
+  const [txSubmitting, setTxSubmitting] = useState(false);
+
+  const [actionError, setActionError] = useState(null);
 
   const summaryAbortRef = useRef(null);
   const ledgerAbortRef = useRef(null);
@@ -241,9 +299,18 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
       setSummaryLoading(true);
       setSummaryError(null);
       try {
-        const data = await getInvoiceSummary(sme.id, { asOfDate: trimmed }, controller.signal);
+        const [summaryResult, agingResult] = await Promise.allSettled([
+          getInvoiceSummary(sme.id, { asOfDate: trimmed }, controller.signal),
+          getAgingReport(sme.id, { asOfDate: trimmed }, controller.signal),
+        ]);
         if (controller.signal.aborted) return;
-        setSummary(data);
+        if (summaryResult.status === 'rejected') {
+          throw summaryResult.reason;
+        }
+        setSummary(summaryResult.value);
+        setAgingReport(
+          agingResult.status === 'fulfilled' && agingResult.value ? agingResult.value : null,
+        );
         setInvoicePage(1);
       } catch (err) {
         if (err?.name !== 'AbortError') {
@@ -327,6 +394,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
       if (ledgerAbortRef.current) ledgerAbortRef.current.abort();
 
       setSummary(null);
+      setAgingReport(null);
       setSummaryError(null);
       setAsOfValidationError('');
       setInvoiceFilters(INITIAL_INVOICE_FILTERS);
@@ -337,6 +405,10 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
       setLedgerValidationError('');
       setLedgerFilters(INITIAL_LEDGER_FILTERS);
       setLedgerPage(1);
+      setActionError(null);
+      setInvoiceModalOpen(false);
+      setPaymentModalInv(null);
+      setTxModalOpen(false);
 
       setAsOfDate(defaultAsOfDate || '');
       setFromDate(defaultFrom || '');
@@ -572,6 +644,201 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
     setLedgerValidationError('');
   };
 
+  const refreshAfterMutation = useCallback(() => {
+    if (isValidIsoDate(asOfDate.trim())) {
+      loadSummary(asOfDate.trim());
+    }
+    loadLedger(fromDate, toDate);
+    onDataChanged?.();
+  }, [asOfDate, fromDate, toDate, loadSummary, loadLedger, onDataChanged]);
+
+  const handleOpenInvoiceModal = () => {
+    setInvForm({
+      reference: '',
+      direction: 'INFLOW',
+      counterparty: '',
+      issueDate: asOfDate || defaultAsOfDate || '',
+      dueDate: asOfDate || defaultAsOfDate || '',
+      subtotal: '',
+      taxAmount: '0.00',
+      notes: '',
+    });
+    setInvFormErrors({});
+    setInvSubmitError(null);
+    setInvoiceModalOpen(true);
+  };
+
+  const handleSubmitInvoice = async (e) => {
+    e.preventDefault();
+    if (!sme?.id) return;
+    const errors = {};
+    if (!invForm.reference.trim()) errors.reference = 'Invoice reference is required.';
+    if (!isValidIsoDate(invForm.issueDate)) errors.issueDate = 'Valid issue date is required.';
+    if (!isValidIsoDate(invForm.dueDate)) {
+      errors.dueDate = 'Valid due date is required.';
+    } else if (isValidIsoDate(invForm.issueDate) && invForm.dueDate < invForm.issueDate) {
+      errors.dueDate = 'Due date must be on or after issue date.';
+    }
+    const subCheck = validateMoneyInput(invForm.subtotal, { allowNegative: false, allowZero: true });
+    if (!subCheck.valid) errors.subtotal = subCheck.error;
+    const taxRaw = invForm.taxAmount.trim() || '0.00';
+    const taxCheck = validateMoneyInput(taxRaw, { allowNegative: false, allowZero: true });
+    if (!taxCheck.valid) errors.taxAmount = taxCheck.error;
+    if (subCheck.valid && taxCheck.valid) {
+      const totalCheck = validateMoneyInput(
+        sumMoneyStrings([subCheck.normalized, taxCheck.normalized]),
+        { allowNegative: false, allowZero: false },
+      );
+      if (!totalCheck.valid) {
+        errors.subtotal = 'Invoice total (subtotal + tax) must be greater than 0.00.';
+      }
+    }
+    if (Object.keys(errors).length > 0) {
+      setInvFormErrors(errors);
+      return;
+    }
+
+    setInvSubmitting(true);
+    setInvSubmitError(null);
+    try {
+      const totalAmount = sumMoneyStrings([subCheck.normalized, taxCheck.normalized]);
+      await createInvoice(sme.id, {
+        reference: invForm.reference.trim(),
+        direction: invForm.direction,
+        counterparty: invForm.counterparty.trim() || null,
+        issueDate: invForm.issueDate,
+        dueDate: invForm.dueDate,
+        currency: sme.currency,
+        subtotal: subCheck.normalized,
+        taxAmount: taxCheck.normalized,
+        amount: totalAmount,
+        notes: invForm.notes.trim() || null,
+      });
+      setInvoiceModalOpen(false);
+      refreshAfterMutation();
+    } catch (err) {
+      setInvSubmitError(err);
+    } finally {
+      setInvSubmitting(false);
+    }
+  };
+
+  const handleOpenPaymentModal = (inv) => {
+    setPaymentModalInv(inv);
+    setPayForm({
+      bookedDate: asOfDate || inv.dueDate || defaultAsOfDate || '',
+      amount: inv.outstanding || '',
+      description: '',
+    });
+    setPayFormErrors({});
+    setPaySubmitError(null);
+  };
+
+  const handleSubmitPayment = async (e) => {
+    e.preventDefault();
+    if (!sme?.id || !paymentModalInv) return;
+    const errors = {};
+    if (!isValidIsoDate(payForm.bookedDate)) errors.bookedDate = 'Valid payment date is required.';
+    const amtCheck = validateMoneyInput(payForm.amount, { allowNegative: false, allowZero: false });
+    if (!amtCheck.valid) {
+      errors.amount = amtCheck.error;
+    } else if (compareMoneyStrings(amtCheck.normalized, paymentModalInv.outstanding) > 0) {
+      errors.amount = `Amount cannot exceed remaining balance (${formatMoneyDisplay(paymentModalInv.outstanding, summaryCurrency)}).`;
+    }
+    if (Object.keys(errors).length > 0) {
+      setPayFormErrors(errors);
+      return;
+    }
+
+    setPaySubmitting(true);
+    setPaySubmitError(null);
+    try {
+      const idempotencyKey = `pay-${paymentModalInv.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await recordInvoicePayment(sme.id, paymentModalInv.id, {
+        bookedDate: payForm.bookedDate,
+        amount: amtCheck.normalized,
+        currency: summaryCurrency,
+        description: payForm.description.trim() || null,
+        idempotencyKey,
+      });
+      setPaymentModalInv(null);
+      refreshAfterMutation();
+    } catch (err) {
+      setPaySubmitError(err);
+    } finally {
+      setPaySubmitting(false);
+    }
+  };
+
+  const handleCancelInvoice = async (inv) => {
+    if (!sme?.id) return;
+    setActionError(null);
+    try {
+      await cancelInvoice(sme.id, inv.id);
+      refreshAfterMutation();
+    } catch (err) {
+      setActionError(err);
+    }
+  };
+
+  const handleOpenTxModal = () => {
+    setTxForm({
+      bookedDate: asOfDate || toDate || defaultTo || '',
+      direction: 'INFLOW',
+      transactionType: 'CUSTOMER_RECEIPT',
+      amount: '',
+      description: '',
+    });
+    setTxFormErrors({});
+    setTxSubmitError(null);
+    setTxModalOpen(true);
+  };
+
+  const handleSubmitTransaction = async (e) => {
+    e.preventDefault();
+    if (!sme?.id) return;
+    const errors = {};
+    if (!isValidIsoDate(txForm.bookedDate)) errors.bookedDate = 'Valid booked date is required.';
+    const amtCheck = validateMoneyInput(txForm.amount, { allowNegative: false, allowZero: false });
+    if (!amtCheck.valid) errors.amount = amtCheck.error;
+    if (Object.keys(errors).length > 0) {
+      setTxFormErrors(errors);
+      return;
+    }
+
+    setTxSubmitting(true);
+    setTxSubmitError(null);
+    try {
+      const idempotencyKey = `tx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await createTransaction(sme.id, {
+        bookedDate: txForm.bookedDate,
+        direction: txForm.direction,
+        transactionType: txForm.transactionType,
+        amount: amtCheck.normalized,
+        currency: ledgerCurrency,
+        description: txForm.description.trim() || null,
+        idempotencyKey,
+      });
+      setTxModalOpen(false);
+      refreshAfterMutation();
+    } catch (err) {
+      setTxSubmitError(err);
+    } finally {
+      setTxSubmitting(false);
+    }
+  };
+
+  const handleVoidTransaction = async (tx) => {
+    if (!sme?.id) return;
+    setActionError(null);
+    try {
+      await voidTransaction(sme.id, tx.id, 'Voided by SME owner');
+      refreshAfterMutation();
+    } catch (err) {
+      setActionError(err);
+    }
+  };
+
   const handleExportLedgerCsv = () => {
     if (!ledger) return;
     const headers = [
@@ -652,13 +919,29 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
               Recomputes invoice settlement status and overdue aging strictly as of an explicit cutoff date.
             </p>
           </div>
-          {summary && (
-            <div className="btn-row">
-              <Badge tone="indigo">As Of: {summary.asOfDate}</Badge>
-              <Badge tone="neutral">Currency: {summaryCurrency}</Badge>
-            </div>
-          )}
+          <div className="btn-row">
+            {summary && (
+              <>
+                <Badge tone="indigo">As Of: {summary.asOfDate}</Badge>
+                <Badge tone="neutral">Currency: {summaryCurrency}</Badge>
+              </>
+            )}
+            {canWrite && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleOpenInvoiceModal}
+              >
+                <Plus size={14} />
+                New Invoice
+              </button>
+            )}
+          </div>
         </div>
+
+        {actionError && (
+          <ApiErrorAlert error={actionError} title="Action could not be completed" />
+        )}
 
         <form onSubmit={handleSummarySubmit} className="toolbar" noValidate>
           <div className="field" style={{ minWidth: 200 }}>
@@ -734,6 +1017,52 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                 currency={summaryCurrency}
               />
             </div>
+
+            {agingReport && (
+              <div className="sub-card section-stack" style={{ gap: 10 }} aria-label="AR and AP Aging Breakdown">
+                <div className="card-header" style={{ marginBottom: 0 }}>
+                  <div>
+                    <h4 className="card-title" style={{ fontSize: 14.5 }}>
+                      AR / AP Aging Schedule (As of {agingReport.asOfDate})
+                    </h4>
+                    <p className="card-subtitle">
+                      Open unpaid &amp; partially paid balances grouped by days past due date.
+                    </p>
+                  </div>
+                </div>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Aging Bucket</th>
+                        <th className="num">AR Invoices</th>
+                        <th className="num">Receivables (INFLOW)</th>
+                        <th className="num">AP Invoices</th>
+                        <th className="num">Payables (OUTFLOW)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(agingReport.receivables?.buckets || []).map((arBucket, idx) => {
+                        const apBucket = agingReport.payables?.buckets?.[idx];
+                        return (
+                          <tr key={arBucket.bucket}>
+                            <td>{arBucket.label}</td>
+                            <td className="num tabular-nums">{arBucket.count}</td>
+                            <td className="num tabular-nums">
+                              {formatMoneyDisplay(arBucket.outstanding, summaryCurrency)}
+                            </td>
+                            <td className="num tabular-nums">{apBucket?.count ?? 0}</td>
+                            <td className="num tabular-nums">
+                              {formatMoneyDisplay(apBucket?.outstanding ?? '0.00', summaryCurrency)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             {/* 6-Bucket Breakdown Table (Collapsible for calmer layout) */}
             <details className="dossier-disclosure">
@@ -943,6 +1272,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                           <th className="num">Paid To Date</th>
                           <th className="num">Outstanding</th>
                           <th className="num">Overpayment</th>
+                          {canWrite && <th>Actions</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -954,6 +1284,10 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                             : inv.statusMismatch
                               ? 'row-warning'
                               : '';
+                          const canPay =
+                            inv.effectiveStatus === 'UNPAID' ||
+                            inv.effectiveStatus === 'PARTIALLY_PAID';
+                          const canCancel = inv.effectiveStatus === 'UNPAID';
                           return (
                             <tr key={inv.id} className={rowClass}>
                               <td className="mono" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -1001,6 +1335,32 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                                   formatMoneyDisplay(inv.overpayment, summaryCurrency)
                                 )}
                               </td>
+                              {canWrite && (
+                                <td>
+                                  <div className="btn-row" style={{ gap: 6 }}>
+                                    {canPay && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-primary btn-xs"
+                                        onClick={() => handleOpenPaymentModal(inv)}
+                                      >
+                                        <CreditCard size={12} />
+                                        Pay
+                                      </button>
+                                    )}
+                                    {canCancel && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-xs"
+                                        onClick={() => handleCancelInvoice(inv)}
+                                      >
+                                        <Ban size={12} />
+                                        Cancel
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              )}
                             </tr>
                           );
                         })}
@@ -1040,15 +1400,31 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
               Immutable ledger cash movements optionally bounded by booked date (from / to inclusive).
             </p>
           </div>
-          {ledger && (
-            <div className="btn-row">
-              <Badge tone="teal">
-                Window: {ledger.from || 'Earliest'} → {ledger.to || 'Latest'}
-              </Badge>
-              <Badge tone="neutral">Currency: {ledgerCurrency}</Badge>
-            </div>
-          )}
+          <div className="btn-row">
+            {ledger && (
+              <>
+                <Badge tone="teal">
+                  Window: {ledger.from || 'Earliest'} → {ledger.to || 'Latest'}
+                </Badge>
+                <Badge tone="neutral">Currency: {ledgerCurrency}</Badge>
+              </>
+            )}
+            {canWrite && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleOpenTxModal}
+              >
+                <Plus size={14} />
+                Record Transaction
+              </button>
+            )}
+          </div>
         </div>
+
+        {actionError && (
+          <ApiErrorAlert error={actionError} title="Action could not be completed" />
+        )}
 
         <form onSubmit={handleLedgerSubmit} className="toolbar" noValidate>
           <div className="field" style={{ minWidth: 170 }}>
@@ -1269,6 +1645,7 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                         <th>Linked Invoice</th>
                         <th className="num">Amount</th>
                         <th>Description</th>
+                        {canWrite && <th>Actions</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -1299,6 +1676,21 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
                             {formatMoneyDisplay(tx.amount, tx.currency || ledgerCurrency)}
                           </td>
                           <td style={{ color: 'var(--text-secondary)' }}>{tx.description || '—'}</td>
+                          {canWrite && (
+                            <td>
+                              {!tx.voidedAt ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-xs"
+                                  onClick={() => handleVoidTransaction(tx)}
+                                >
+                                  Void
+                                </button>
+                              ) : (
+                                <Badge tone="neutral">VOIDED</Badge>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -1317,6 +1709,382 @@ export function InvoicesLedgerView({ sme, defaultAsOfDate = '', defaultFrom = ''
           </>
         )}
         </section>
+      )}
+
+      {/* Create Invoice Modal */}
+      {invoiceModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="create-inv-title">
+          <div className="modal-dialog">
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <h3 id="create-inv-title" className="card-title">
+                  Create Invoice ({summaryCurrency})
+                </h3>
+                <p className="card-subtitle">
+                  Creates an unpaid receivable or payable without affecting cash until a payment is recorded.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setInvoiceModalOpen(false)}
+                aria-label="Close invoice modal"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            {invSubmitError && <ApiErrorAlert error={invSubmitError} title="Unable to create invoice" />}
+            <form onSubmit={handleSubmitInvoice} className="section-stack" noValidate>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label className="field-label" htmlFor="new-inv-ref">
+                    Reference
+                  </label>
+                  <input
+                    id="new-inv-ref"
+                    type="text"
+                    className={`input ${invFormErrors.reference ? 'input-error' : ''}`}
+                    placeholder="e.g. INV-2026-001"
+                    value={invForm.reference}
+                    onChange={(e) => setInvForm((p) => ({ ...p, reference: e.target.value }))}
+                  />
+                  {invFormErrors.reference && <span className="field-error">{invFormErrors.reference}</span>}
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="new-inv-dir">
+                    Type / Direction
+                  </label>
+                  <select
+                    id="new-inv-dir"
+                    className="select"
+                    value={invForm.direction}
+                    onChange={(e) => setInvForm((p) => ({ ...p, direction: e.target.value }))}
+                  >
+                    <option value="INFLOW">Receivable (INFLOW)</option>
+                    <option value="OUTFLOW">Payable (OUTFLOW)</option>
+                  </select>
+                </div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="new-inv-counterparty">
+                  {invForm.direction === 'INFLOW' ? 'Customer Name' : 'Supplier Name'}
+                </label>
+                <input
+                  id="new-inv-counterparty"
+                  type="text"
+                  className="input"
+                  placeholder="Optional counterparty name"
+                  value={invForm.counterparty}
+                  onChange={(e) => setInvForm((p) => ({ ...p, counterparty: e.target.value }))}
+                />
+              </div>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label className="field-label" htmlFor="new-inv-issue">
+                    Issue Date
+                  </label>
+                  <input
+                    id="new-inv-issue"
+                    type="date"
+                    className={`input ${invFormErrors.issueDate ? 'input-error' : ''}`}
+                    value={invForm.issueDate}
+                    onChange={(e) => setInvForm((p) => ({ ...p, issueDate: e.target.value }))}
+                  />
+                  {invFormErrors.issueDate && <span className="field-error">{invFormErrors.issueDate}</span>}
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="new-inv-due">
+                    Due Date
+                  </label>
+                  <input
+                    id="new-inv-due"
+                    type="date"
+                    className={`input ${invFormErrors.dueDate ? 'input-error' : ''}`}
+                    value={invForm.dueDate}
+                    onChange={(e) => setInvForm((p) => ({ ...p, dueDate: e.target.value }))}
+                  />
+                  {invFormErrors.dueDate && <span className="field-error">{invFormErrors.dueDate}</span>}
+                </div>
+              </div>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label className="field-label" htmlFor="new-inv-sub">
+                    Subtotal ({summaryCurrency})
+                  </label>
+                  <input
+                    id="new-inv-sub"
+                    type="text"
+                    inputMode="decimal"
+                    className={`input tabular-nums ${invFormErrors.subtotal ? 'input-error' : ''}`}
+                    placeholder="e.g. 1000.00"
+                    value={invForm.subtotal}
+                    onChange={(e) => setInvForm((p) => ({ ...p, subtotal: e.target.value }))}
+                  />
+                  {invFormErrors.subtotal && <span className="field-error">{invFormErrors.subtotal}</span>}
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="new-inv-tax">
+                    Tax Amount ({summaryCurrency})
+                  </label>
+                  <input
+                    id="new-inv-tax"
+                    type="text"
+                    inputMode="decimal"
+                    className={`input tabular-nums ${invFormErrors.taxAmount ? 'input-error' : ''}`}
+                    placeholder="0.00"
+                    value={invForm.taxAmount}
+                    onChange={(e) => setInvForm((p) => ({ ...p, taxAmount: e.target.value }))}
+                  />
+                  {invFormErrors.taxAmount && <span className="field-error">{invFormErrors.taxAmount}</span>}
+                </div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="new-inv-notes">
+                  Notes (Optional)
+                </label>
+                <input
+                  id="new-inv-notes"
+                  type="text"
+                  className="input"
+                  value={invForm.notes}
+                  onChange={(e) => setInvForm((p) => ({ ...p, notes: e.target.value }))}
+                />
+              </div>
+              <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setInvoiceModalOpen(false)}
+                  disabled={invSubmitting}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={invSubmitting}>
+                  {invSubmitting ? 'Creating…' : 'Create Invoice'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Record Invoice Payment Modal */}
+      {paymentModalInv && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rec-pay-title">
+          <div className="modal-dialog">
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <h3 id="rec-pay-title" className="card-title">
+                  Record Payment — {paymentModalInv.reference}
+                </h3>
+                <p className="card-subtitle">
+                  Remaining balance:{' '}
+                  <strong>{formatMoneyDisplay(paymentModalInv.outstanding, summaryCurrency)}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setPaymentModalInv(null)}
+                aria-label="Close payment modal"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            {paySubmitError && <ApiErrorAlert error={paySubmitError} title="Payment rejected" />}
+            <form onSubmit={handleSubmitPayment} className="section-stack" noValidate>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label className="field-label" htmlFor="pay-booked-date">
+                    Payment Date
+                  </label>
+                  <input
+                    id="pay-booked-date"
+                    type="date"
+                    className={`input ${payFormErrors.bookedDate ? 'input-error' : ''}`}
+                    value={payForm.bookedDate}
+                    onChange={(e) => setPayForm((p) => ({ ...p, bookedDate: e.target.value }))}
+                  />
+                  {payFormErrors.bookedDate && <span className="field-error">{payFormErrors.bookedDate}</span>}
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="pay-amount">
+                    Payment Amount ({summaryCurrency})
+                  </label>
+                  <input
+                    id="pay-amount"
+                    type="text"
+                    inputMode="decimal"
+                    className={`input tabular-nums ${payFormErrors.amount ? 'input-error' : ''}`}
+                    value={payForm.amount}
+                    onChange={(e) => setPayForm((p) => ({ ...p, amount: e.target.value }))}
+                  />
+                  {payFormErrors.amount && <span className="field-error">{payFormErrors.amount}</span>}
+                </div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="pay-desc">
+                  Description (Optional)
+                </label>
+                <input
+                  id="pay-desc"
+                  type="text"
+                  className="input"
+                  placeholder="e.g. Partial bank transfer"
+                  value={payForm.description}
+                  onChange={(e) => setPayForm((p) => ({ ...p, description: e.target.value }))}
+                />
+              </div>
+              <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setPayForm((p) => ({ ...p, amount: paymentModalInv.outstanding }))}
+                  disabled={paySubmitting}
+                >
+                  Full Balance
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={paySubmitting}>
+                  {paySubmitting ? 'Recording…' : 'Record Payment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Record Standalone Transaction Modal */}
+      {txModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rec-tx-title">
+          <div className="modal-dialog">
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <h3 id="rec-tx-title" className="card-title">
+                  Record Income or Expense ({ledgerCurrency})
+                </h3>
+                <p className="card-subtitle">
+                  Direct cash movement (use invoice payment for invoice settlements to avoid double counting).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setTxModalOpen(false)}
+                aria-label="Close transaction modal"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            {txSubmitError && <ApiErrorAlert error={txSubmitError} title="Transaction rejected" />}
+            <form onSubmit={handleSubmitTransaction} className="section-stack" noValidate>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label className="field-label" htmlFor="tx-dir">
+                    Direction
+                  </label>
+                  <select
+                    id="tx-dir"
+                    className="select"
+                    value={txForm.direction}
+                    onChange={(e) => {
+                      const dir = e.target.value;
+                      setTxForm((p) => ({
+                        ...p,
+                        direction: dir,
+                        transactionType: dir === 'INFLOW' ? 'CUSTOMER_RECEIPT' : 'PAYROLL',
+                      }));
+                    }}
+                  >
+                    <option value="INFLOW">Income (INFLOW)</option>
+                    <option value="OUTFLOW">Expense (OUTFLOW)</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="tx-type">
+                    Transaction Type
+                  </label>
+                  <select
+                    id="tx-type"
+                    className="select"
+                    value={txForm.transactionType}
+                    onChange={(e) => setTxForm((p) => ({ ...p, transactionType: e.target.value }))}
+                  >
+                    {txForm.direction === 'INFLOW' ? (
+                      <>
+                        <option value="CUSTOMER_RECEIPT">CUSTOMER_RECEIPT</option>
+                        <option value="FINANCING_RECEIPT">FINANCING_RECEIPT</option>
+                        <option value="OTHER">OTHER</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="PAYROLL">PAYROLL</option>
+                        <option value="SUPPLIER_PAYMENT">SUPPLIER_PAYMENT</option>
+                        <option value="TAX">TAX</option>
+                        <option value="FINANCING_REPAYMENT">FINANCING_REPAYMENT</option>
+                        <option value="OTHER">OTHER</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+              </div>
+              <div className="form-grid-2">
+                <div className="field">
+                  <label className="field-label" htmlFor="tx-date">
+                    Booked Date
+                  </label>
+                  <input
+                    id="tx-date"
+                    type="date"
+                    className={`input ${txFormErrors.bookedDate ? 'input-error' : ''}`}
+                    value={txForm.bookedDate}
+                    onChange={(e) => setTxForm((p) => ({ ...p, bookedDate: e.target.value }))}
+                  />
+                  {txFormErrors.bookedDate && <span className="field-error">{txFormErrors.bookedDate}</span>}
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="tx-amount">
+                    Amount ({ledgerCurrency})
+                  </label>
+                  <input
+                    id="tx-amount"
+                    type="text"
+                    inputMode="decimal"
+                    className={`input tabular-nums ${txFormErrors.amount ? 'input-error' : ''}`}
+                    placeholder="e.g. 250.00"
+                    value={txForm.amount}
+                    onChange={(e) => setTxForm((p) => ({ ...p, amount: e.target.value }))}
+                  />
+                  {txFormErrors.amount && <span className="field-error">{txFormErrors.amount}</span>}
+                </div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="tx-desc">
+                  Description (Optional)
+                </label>
+                <input
+                  id="tx-desc"
+                  type="text"
+                  className="input"
+                  value={txForm.description}
+                  onChange={(e) => setTxForm((p) => ({ ...p, description: e.target.value }))}
+                />
+              </div>
+              <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setTxModalOpen(false)}
+                  disabled={txSubmitting}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={txSubmitting}>
+                  {txSubmitting ? 'Saving…' : 'Record Transaction'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

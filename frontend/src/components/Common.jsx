@@ -3,17 +3,19 @@ import { AlertTriangle, FlaskConical, Info, ShieldAlert } from 'lucide-react';
 import { getFriendlyErrorMessage } from '../api/finsightApi';
 import { isSyntheticSme } from '../utils/money';
 
-export function SyntheticProvenanceBanner({ smeName }) {
-  if (!isSyntheticSme(smeName)) {
+export function SyntheticProvenanceBanner({ sme = null, smeName = null }) {
+  const synthetic = sme ? isSyntheticSme(sme) : isSyntheticSme(smeName);
+  if (!synthetic) {
     return null;
   }
+  const displayName = sme?.name || smeName || 'Selected SME';
   return (
     <div className="banner banner-synthetic banner-sleek" role="note" data-testid="synthetic-provenance-banner">
       <FlaskConical size={16} className="banner-icon" aria-hidden="true" />
       <div className="banner-content">
         <p className="banner-title">Synthetic Exercise Data Provenance (FS1)</p>
         <p className="banner-text">
-          <strong>{smeName}</strong> uses deterministically generated synthetic dataset records (FS1) for
+          <strong>{displayName}</strong> uses deterministically generated synthetic dataset records (FS1) for
           software verification and demonstration — not real SME financial performance or audited bank balances.
         </p>
       </div>

@@ -22,6 +22,7 @@ import {
   logoutUser,
   setAuthToken,
   setOnUnauthorized,
+  updateOpeningBalance,
 } from './src/api/mobileApi';
 import {
   formatMoneyDisplay,
@@ -29,10 +30,12 @@ import {
   isSyntheticSme,
   validateOpeningParams,
 } from './src/utils/money';
+import { isDemoUser } from './src/utils/forecastLimits';
 import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from './src/theme';
 import Badge from './src/components/Badge';
 import GlassCard from './src/components/GlassCard';
 import OpeningCashSheet from './src/components/OpeningCashSheet';
+import CreateSmeModal from './src/components/CreateSmeModal';
 import WelcomeScreen from './src/screens/WelcomeScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import OverviewScreen from './src/screens/OverviewScreen';
@@ -69,6 +72,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('Overview');
   const [openingSheetVisible, setOpeningSheetVisible] = useState(false);
   const [smePickerVisible, setSmePickerVisible] = useState(false);
+  const [createSmeVisible, setCreateSmeVisible] = useState(false);
+  const [dataRefreshKey, setDataRefreshKey] = useState(0);
 
   const resetSessionState = useCallback((notice = null) => {
     setUser(null);
@@ -207,13 +212,23 @@ export default function App() {
   }, [paramsBySme, selectedSme]);
 
   const handleApplyOpeningParams = useCallback(
-    (normalized) => {
+    async (normalized, { persistOpening = false } = {}) => {
       if (!selectedSme) return;
+      if (persistOpening && !isSyntheticSme(selectedSme)) {
+        const updated = await updateOpeningBalance(selectedSme.id, {
+          openingDate: normalized.openingDate,
+          openingAmount: normalized.openingAmount,
+          currency: selectedSme.currency,
+          note: 'Updated from mobile opening cash sheet',
+        });
+        setSmes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      }
       setParamsBySme((prev) => ({
         ...prev,
         [selectedSme.id]: normalized,
       }));
       setOpeningSheetVisible(false);
+      setDataRefreshKey((k) => k + 1);
     },
     [selectedSme],
   );
@@ -247,6 +262,10 @@ export default function App() {
   }, [selectedSme, fs1Preset]);
 
   const isBankAnalyst = user?.role === 'BANK_ANALYST';
+  const isRealOwner = user?.role === 'SME_OWNER' && !isDemoUser(user);
+  const canWriteSme = Boolean(
+    isRealOwner && selectedSme && !isSyntheticSme(selectedSme) && !selectedSme.archivedAt,
+  );
   const visibleTabs = useMemo(
     () => (isBankAnalyst ? TABS : TABS.filter((tab) => tab.id !== 'BankPilot')),
     [isBankAnalyst],
@@ -414,16 +433,24 @@ export default function App() {
         <View style={styles.screenArea}>
           {effectiveTab === 'Overview' && (
             <OverviewScreen
+              key={`ov-${selectedSme?.id || 'none'}-${dataRefreshKey}`}
               user={user}
               sme={selectedSme}
               params={committedParams}
+              canCreateSme={isRealOwner}
+              onOpenCreateSme={() => setCreateSmeVisible(true)}
               onOpenOpeningSheet={() => setOpeningSheetVisible(true)}
               onApplyFs1Preset={fs1Preset ? handleApplyFs1Preset : null}
               fs1Preset={fs1Preset}
             />
           )}
           {effectiveTab === 'Invoices' && (
-            <InvoicesScreen sme={selectedSme} params={committedParams} />
+            <InvoicesScreen
+              sme={selectedSme}
+              params={committedParams}
+              canWrite={canWriteSme}
+              onDataChanged={() => setDataRefreshKey((k) => k + 1)}
+            />
           )}
           {effectiveTab === 'Scenarios' && (
             <ScenariosScreen
@@ -484,10 +511,23 @@ export default function App() {
         <OpeningCashSheet
           visible={openingSheetVisible}
           sme={selectedSme}
+          canPersist={canWriteSme}
           initialParams={committedParams}
           onApply={handleApplyOpeningParams}
           onClear={handleClearOpeningParams}
           onClose={() => setOpeningSheetVisible(false)}
+        />
+
+        {/* Create SME Modal */}
+        <CreateSmeModal
+          visible={createSmeVisible}
+          onClose={() => setCreateSmeVisible(false)}
+          onCreated={(created) => {
+            setSmes((prev) => [...prev, created]);
+            setSelectedSmeId(created.id);
+            setCreateSmeVisible(false);
+            setDataRefreshKey((k) => k + 1);
+          }}
         />
 
         {/* SME Picker Modal */}
@@ -505,13 +545,29 @@ export default function App() {
             <View style={styles.pickerCard}>
               <View style={styles.pickerHeader}>
                 <Text style={TYPOGRAPHY.h2}>Select SME</Text>
-                <TouchableOpacity
-                  style={styles.iconBtn}
-                  onPress={() => setSmePickerVisible(false)}
-                  accessibilityRole="button"
-                >
-                  <Ionicons name="close" size={20} color={COLORS.textSecondary} />
-                </TouchableOpacity>
+                <View style={styles.topActions}>
+                  {isRealOwner && (
+                    <TouchableOpacity
+                      style={[styles.iconBtn, { width: 'auto', paddingHorizontal: 12 }]}
+                      onPress={() => {
+                        setSmePickerVisible(false);
+                        setCreateSmeVisible(true);
+                      }}
+                      accessibilityRole="button"
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.cobalt }}>
+                        + New SME
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={styles.iconBtn}
+                    onPress={() => setSmePickerVisible(false)}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {smesError ? (

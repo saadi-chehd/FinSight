@@ -24,7 +24,7 @@ public class FinancialReadRepository {
     public List<Movement> movements(long smeId, LocalDate start, LocalDate end) {
         return jdbc.sql("""
             SELECT id, invoice_id, booked_date, currency, direction, amount FROM financial_transactions
-            WHERE sme_id=:sme AND booked_date BETWEEN :start AND :end ORDER BY booked_date, id
+            WHERE sme_id=:sme AND voided_at IS NULL AND booked_date BETWEEN :start AND :end ORDER BY booked_date, id
             """).param("sme", smeId).param("start", start).param("end", end).query(MOVEMENT).list();
     }
 
@@ -40,7 +40,30 @@ public class FinancialReadRepository {
         return jdbc.sql("""
             SELECT t.id, t.invoice_id, t.booked_date, t.currency, t.direction, t.amount
             FROM financial_transactions t JOIN invoices i ON i.id=t.invoice_id AND i.sme_id=t.sme_id
-            WHERE t.sme_id=:sme AND t.booked_date <= :asOf AND i.issue_date <= :asOf ORDER BY t.id
+            WHERE t.sme_id=:sme AND t.voided_at IS NULL AND t.booked_date <= :asOf AND i.issue_date <= :asOf ORDER BY t.id
             """).param("sme", smeId).param("asOf", asOf).query(MOVEMENT).list();
     }
+
+    public long countActiveTransactionsUpTo(long smeId, LocalDate asOf) {
+        Long count = jdbc.sql("""
+            SELECT COUNT(*) FROM financial_transactions
+            WHERE sme_id = :sme AND voided_at IS NULL AND booked_date <= :asOf
+            """).param("sme", smeId).param("asOf", asOf).query(Long.class).single();
+        return count == null ? 0L : count;
+    }
+
+    public TransactionSpan transactionSpanUpTo(long smeId, LocalDate asOf) {
+        return jdbc.sql("""
+            SELECT COUNT(*) AS tx_count, MIN(booked_date) AS first_date, MAX(booked_date) AS last_date
+            FROM financial_transactions
+            WHERE sme_id = :sme AND voided_at IS NULL AND booked_date <= :asOf
+            """).param("sme", smeId).param("asOf", asOf)
+            .query((rs, row) -> new TransactionSpan(
+                rs.getLong("tx_count"),
+                rs.getObject("first_date", LocalDate.class),
+                rs.getObject("last_date", LocalDate.class)
+            )).single();
+    }
+
+    public record TransactionSpan(long count, LocalDate firstDate, LocalDate lastDate) { }
 }

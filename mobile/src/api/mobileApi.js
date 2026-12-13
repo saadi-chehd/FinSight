@@ -460,8 +460,170 @@ export function getDatabaseHealth(signal) {
   return requestJson('/api/health/database', { signal });
 }
 
-export function listSmes(signal) {
-  return requestJson('/api/smes', { signal });
+export function listSmes({ includeArchived = false } = {}, signal) {
+  if (arguments.length === 1 && arguments[0] && typeof arguments[0].aborted === 'boolean') {
+    return requestJson('/api/smes', { signal: arguments[0] });
+  }
+  const qs = new URLSearchParams();
+  if (includeArchived) qs.set('includeArchived', 'true');
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return requestJson(`/api/smes${suffix}`, { signal });
+}
+
+export function createSme(
+  { name, currency, openingCashDate, openingCashAmount, openingBalanceNote },
+  signal,
+) {
+  const body = { name, currency };
+  if (openingCashDate && openingCashAmount) {
+    body.openingCashDate = openingCashDate;
+    body.openingCashAmount = openingCashAmount;
+    if (openingBalanceNote) body.openingBalanceNote = openingBalanceNote;
+  }
+  return requestJson('/api/smes', { method: 'POST', body, signal });
+}
+
+export function getSme(smeId, signal) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}`, { signal });
+}
+
+export function updateSme(smeId, { name, currency }, signal) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}`, {
+    method: 'PATCH',
+    body: { name, currency },
+    signal,
+  });
+}
+
+export function archiveSme(smeId, signal) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/archive`, {
+    method: 'POST',
+    signal,
+  });
+}
+
+export function updateOpeningBalance(smeId, { openingDate, openingAmount, currency, note }, signal) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/opening-balance`, {
+    method: 'PUT',
+    body: { openingDate, openingAmount, currency, note },
+    signal,
+  });
+}
+
+export function getOpeningBalanceAudit(smeId, signal) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/opening-balance/audit`, { signal });
+}
+
+export function listInvoices(
+  smeId,
+  { direction, status, overdueOnly = false, asOfDate, search, page = 0, size = 25 } = {},
+  signal,
+) {
+  const qs = new URLSearchParams({ page: String(page), size: String(size) });
+  if (direction && direction !== 'ALL') qs.set('direction', direction);
+  if (status && status !== 'ALL') qs.set('status', status);
+  if (overdueOnly) qs.set('overdueOnly', 'true');
+  if (asOfDate) qs.set('asOfDate', asOfDate);
+  if (search) qs.set('search', search);
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/invoices?${qs.toString()}`, { signal });
+}
+
+export function createInvoice(
+  smeId,
+  { reference, direction, counterparty, issueDate, dueDate, currency, subtotal, taxAmount, amount, notes },
+  signal,
+) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/invoices`, {
+    method: 'POST',
+    body: {
+      reference,
+      direction,
+      counterparty,
+      issueDate,
+      dueDate,
+      currency,
+      subtotal,
+      taxAmount,
+      amount,
+      notes,
+    },
+    signal,
+  });
+}
+
+export function cancelInvoice(smeId, invoiceId, signal) {
+  return requestJson(
+    `/api/smes/${encodeURIComponent(smeId)}/invoices/${encodeURIComponent(invoiceId)}/cancel`,
+    { method: 'POST', signal },
+  );
+}
+
+export function recordInvoicePayment(
+  smeId,
+  invoiceId,
+  { bookedDate, amount, currency, description, idempotencyKey },
+  signal,
+) {
+  return requestJson(
+    `/api/smes/${encodeURIComponent(smeId)}/invoices/${encodeURIComponent(invoiceId)}/payments`,
+    {
+      method: 'POST',
+      body: { bookedDate, amount, currency, description, idempotencyKey },
+      signal,
+    },
+  );
+}
+
+export function createTransaction(
+  smeId,
+  { bookedDate, direction, transactionType, amount, currency, description, idempotencyKey },
+  signal,
+) {
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/transactions`, {
+    method: 'POST',
+    body: { bookedDate, direction, transactionType, amount, currency, description, idempotencyKey },
+    signal,
+  });
+}
+
+export function voidTransaction(smeId, transactionId, reason, signal) {
+  return requestJson(
+    `/api/smes/${encodeURIComponent(smeId)}/transactions/${encodeURIComponent(transactionId)}/void`,
+    { method: 'POST', body: reason ? { reason } : {}, signal },
+  );
+}
+
+export function getAgingReport(smeId, { asOfDate }, signal) {
+  const qs = new URLSearchParams({ asOfDate });
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/aging?${qs.toString()}`, { signal });
+}
+
+export function getFinancialSummary(
+  smeId,
+  { asOfDate, openingDate, openingAmount, currency },
+  signal,
+) {
+  const qs = new URLSearchParams({ asOfDate });
+  if (openingDate && openingAmount !== undefined && openingAmount !== '' && currency) {
+    qs.set('openingDate', openingDate);
+    qs.set('openingAmount', openingAmount);
+    qs.set('currency', currency);
+  }
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/summary?${qs.toString()}`, { signal });
+}
+
+export function getForecastReadiness(
+  smeId,
+  { endDate, openingDate, horizons = '7,30', model = 'ensemble_ml' },
+  signal,
+) {
+  const qs = new URLSearchParams({ endDate });
+  if (openingDate) qs.set('openingDate', openingDate);
+  if (horizons) qs.set('horizons', horizons);
+  if (model) qs.set('model', model);
+  return requestJson(`/api/smes/${encodeURIComponent(smeId)}/forecast/readiness?${qs.toString()}`, {
+    signal,
+  });
 }
 
 export function getCashFlow(smeId, { openingDate, openingAmount, currency, endDate }, signal) {
@@ -474,10 +636,21 @@ export function getInvoiceSummary(smeId, { asOfDate }, signal) {
   return requestJson(`/api/smes/${encodeURIComponent(smeId)}/invoices/summary?${qs.toString()}`, { signal });
 }
 
-export function getTransactions(smeId, { from, to } = {}, signal) {
+export function getTransactions(
+  smeId,
+  { from, to, direction, transactionType, includeVoided = false, page, size } = {},
+  signal,
+) {
   const qs = new URLSearchParams();
   if (from) qs.set('from', from);
   if (to) qs.set('to', to);
+  if (direction && direction !== 'ALL') qs.set('direction', direction);
+  if (transactionType && transactionType !== 'ALL') qs.set('transactionType', transactionType);
+  if (includeVoided) qs.set('includeVoided', 'true');
+  if (page !== undefined && size !== undefined) {
+    qs.set('page', String(page));
+    qs.set('size', String(size));
+  }
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return requestJson(`/api/smes/${encodeURIComponent(smeId)}/transactions${suffix}`, { signal });
 }

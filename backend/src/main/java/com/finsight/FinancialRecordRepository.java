@@ -18,6 +18,11 @@ public class FinancialRecordRepository {
             .param("name", name).param("currency", currency).query(Long.class).single();
     }
 
+    public long createSyntheticSme(String name, String currency) {
+        return jdbc.sql("INSERT INTO smes (name, currency, is_synthetic) VALUES (:name, :currency, TRUE) RETURNING id")
+            .param("name", name).param("currency", currency).query(Long.class).single();
+    }
+
     public long recordTransaction(long smeId, String currency, LocalDate date,
                                   String direction, String type, BigDecimal amount) {
         // Validate precision before PostgreSQL NUMERIC(19,2) could silently round it.

@@ -1,23 +1,42 @@
 package com.finsight.api;
 
+import com.finsight.financial.FinancialModels.AgingBucketKind;
+import com.finsight.financial.FinancialModels.AgingBucketSummary;
+import com.finsight.financial.FinancialModels.AgingReport;
 import com.finsight.financial.FinancialModels.CashFlowReport;
 import com.finsight.financial.FinancialModels.DailyCashFlow;
 import com.finsight.financial.FinancialModels.Direction;
+import com.finsight.financial.FinancialModels.DirectionAging;
 import com.finsight.financial.FinancialModels.InvoiceBucket;
 import com.finsight.financial.FinancialModels.InvoicePosition;
 import com.finsight.financial.FinancialModels.InvoiceSummary;
 import com.finsight.financial.FinancialModels.LiquidityWarning;
 import com.finsight.financial.FinancialModels.PaymentStatus;
 import com.finsight.financial.FinancialModels.WarningKind;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** JSON response DTOs for read-only SME financial endpoints. */
+/** JSON response DTOs for SME financial APIs. */
 public final class FinancialApiModels {
     private FinancialApiModels() { }
 
-    public record SmeSummary(long id, String name, String currency, OffsetDateTime createdAt) { }
+    public record SmeSummary(
+        long id,
+        String name,
+        String currency,
+        OffsetDateTime createdAt,
+        boolean isSynthetic,
+        OffsetDateTime archivedAt,
+        LocalDate openingCashDate,
+        String openingCashAmount,
+        OffsetDateTime openingCashUpdatedAt
+    ) {
+        public SmeSummary(long id, String name, String currency, OffsetDateTime createdAt, boolean isSynthetic) {
+            this(id, name, currency, createdAt, isSynthetic, null, null, null, null);
+        }
+    }
 
     public record OpeningCashView(LocalDate date, String currency, String amount) { }
 
@@ -175,18 +194,194 @@ public final class FinancialApiModels {
         Direction direction,
         String transactionType,
         String amount,
-        String description
-    ) { }
+        String description,
+        OffsetDateTime voidedAt,
+        String voidReason
+    ) {
+        public TransactionView(
+            long id,
+            Long invoiceId,
+            LocalDate bookedDate,
+            String currency,
+            Direction direction,
+            String transactionType,
+            String amount,
+            String description
+        ) {
+            this(id, invoiceId, bookedDate, currency, direction, transactionType, amount, description, null, null);
+        }
+    }
 
     public record TransactionsResponse(
         long smeId,
         String currency,
         LocalDate from,
         LocalDate to,
-        List<TransactionView> transactions
+        List<TransactionView> transactions,
+        Integer page,
+        Integer size,
+        long totalCount,
+        int totalPages
     ) {
         public TransactionsResponse {
             transactions = List.copyOf(transactions);
+        }
+
+        public TransactionsResponse(
+            long smeId,
+            String currency,
+            LocalDate from,
+            LocalDate to,
+            List<TransactionView> transactions
+        ) {
+            this(smeId, currency, from, to, transactions, null, null, transactions.size(), transactions.isEmpty() ? 0 : 1);
+        }
+    }
+
+    public record AgingBucketView(
+        AgingBucketKind bucket,
+        String label,
+        long count,
+        String outstanding
+    ) {
+        static AgingBucketView from(AgingBucketSummary summary) {
+            return new AgingBucketView(
+                summary.bucket(),
+                summary.label(),
+                summary.count(),
+                MoneyCodec.format(summary.outstanding())
+            );
+        }
+    }
+
+    public record DirectionAgingView(
+        Direction direction,
+        long openCount,
+        String totalOutstanding,
+        long overdueCount,
+        String overdueOutstanding,
+        List<AgingBucketView> buckets
+    ) {
+        public DirectionAgingView {
+            buckets = List.copyOf(buckets);
+        }
+
+        static DirectionAgingView from(DirectionAging aging) {
+            return new DirectionAgingView(
+                aging.direction(),
+                aging.openCount(),
+                MoneyCodec.format(aging.totalOutstanding()),
+                aging.overdueCount(),
+                MoneyCodec.format(aging.overdueOutstanding()),
+                aging.buckets().stream().map(AgingBucketView::from).toList()
+            );
+        }
+    }
+
+    public record AgingReportResponse(
+        long smeId,
+        String currency,
+        LocalDate asOfDate,
+        DirectionAgingView receivables,
+        DirectionAgingView payables
+    ) {
+        public static AgingReportResponse from(AgingReport report) {
+            return new AgingReportResponse(
+                report.smeId(),
+                report.currency(),
+                report.asOfDate(),
+                DirectionAgingView.from(report.receivables()),
+                DirectionAgingView.from(report.payables())
+            );
+        }
+    }
+
+    public record FinancialSummaryResponse(
+        long smeId,
+        String name,
+        String currency,
+        boolean isSynthetic,
+        OffsetDateTime archivedAt,
+        LocalDate asOfDate,
+        boolean cashFlowAvailable,
+        OpeningCashView opening,
+        String closingBalance,
+        String totalInflows,
+        String totalOutflows,
+        String netCashMovement,
+        long liquidityWarningCount,
+        String receivablesOutstanding,
+        String receivablesOverdue,
+        long openReceivablesCount,
+        String payablesOutstanding,
+        String payablesOverdue,
+        long openPayablesCount,
+        long activeTransactionCount,
+        DirectionAgingView receivablesAging,
+        DirectionAgingView payablesAging
+    ) {
+        public static FinancialSummaryResponse from(
+            SmeSummary sme,
+            LocalDate asOfDate,
+            CashFlowReport cashFlow,
+            AgingReport aging,
+            long activeTransactionCount
+        ) {
+            DirectionAgingView receivablesView = DirectionAgingView.from(aging.receivables());
+            DirectionAgingView payablesView = DirectionAgingView.from(aging.payables());
+
+            boolean hasCashFlow = cashFlow != null && !cashFlow.days().isEmpty();
+            OpeningCashView openingView = null;
+            String closing = null;
+            String inflows = null;
+            String outflows = null;
+            String net = null;
+            long warningCount = 0;
+
+            if (hasCashFlow) {
+                openingView = new OpeningCashView(
+                    cashFlow.opening().date(),
+                    cashFlow.opening().currency(),
+                    MoneyCodec.format(cashFlow.opening().amount())
+                );
+                BigDecimal totalIn = MoneyCodec.ZERO;
+                BigDecimal totalOut = MoneyCodec.ZERO;
+                for (DailyCashFlow day : cashFlow.days()) {
+                    totalIn = totalIn.add(day.inflow());
+                    totalOut = totalOut.add(day.outflow());
+                }
+                BigDecimal endClosing = cashFlow.days().get(cashFlow.days().size() - 1).closingBalance();
+                closing = MoneyCodec.format(endClosing);
+                inflows = MoneyCodec.format(totalIn);
+                outflows = MoneyCodec.format(totalOut);
+                net = MoneyCodec.format(totalIn.subtract(totalOut));
+                warningCount = cashFlow.warnings().size();
+            }
+
+            return new FinancialSummaryResponse(
+                sme.id(),
+                sme.name(),
+                sme.currency(),
+                sme.isSynthetic(),
+                sme.archivedAt(),
+                asOfDate,
+                hasCashFlow,
+                openingView,
+                closing,
+                inflows,
+                outflows,
+                net,
+                warningCount,
+                receivablesView.totalOutstanding(),
+                receivablesView.overdueOutstanding(),
+                receivablesView.openCount(),
+                payablesView.totalOutstanding(),
+                payablesView.overdueOutstanding(),
+                payablesView.openCount(),
+                activeTransactionCount,
+                receivablesView,
+                payablesView
+            );
         }
     }
 }

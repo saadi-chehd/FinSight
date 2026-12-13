@@ -242,9 +242,10 @@ class AuthIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$.user.fullName").value("Demo BankPilot Analyst"))
             .andExpect(jsonPath("$.user.role").value("BANK_ANALYST"));
 
-        // Verify demo analyst scopes strictly to SYNTHETIC FS1-% and skips external Gemini quota end-to-end
-        long syntheticDemoSme = records.createSme("SYNTHETIC FS1-99999998-A Demo Entity", "USD");
+        // Verify demo analyst scopes strictly to is_synthetic=TRUE (even rejecting real SMEs with SYNTHETIC FS1- names)
+        long syntheticDemoSme = records.createSyntheticSme("SYNTHETIC FS1-99999998-A Demo Entity", "USD");
         long realSme = records.createSme("Real Private Co", "USD");
+        long imposterNamedRealSme = records.createSme("SYNTHETIC FS1-99999998-B Imposter Real Co", "USD");
         try {
             records.recordTransaction(syntheticDemoSme, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "OTHER", new BigDecimal("100.00"));
             MvcResult demoAnalystLogin = mockMvc.perform(post("/api/auth/demo")
@@ -262,11 +263,15 @@ class AuthIntegrationTests extends PostgresTestSupport {
             JsonNode listed = objectMapper.readTree(listRes.getResponse().getContentAsString());
             assertTrue(listed.size() >= 1);
             for (JsonNode row : listed) {
-                assertTrue(row.get("name").asString().startsWith("SYNTHETIC FS1-"));
+                assertTrue(row.get("isSynthetic").asBoolean());
                 assertNotEquals(realSme, row.get("id").asLong());
+                assertNotEquals(imposterNamedRealSme, row.get("id").asLong());
             }
 
             mockMvc.perform(get("/api/smes/{id}/transactions", realSme)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken))
+                .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/smes/{id}/transactions", imposterNamedRealSme)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken))
                 .andExpect(status().isForbidden());
 
@@ -286,8 +291,8 @@ class AuthIntegrationTests extends PostgresTestSupport {
                 .andExpect(jsonPath("$.engineMode").value("DETERMINISTIC_COPILOT"));
             verify(geminiCopilotClient, never()).generateAdvisory(any(), any());
         } finally {
-            jdbc.update("DELETE FROM financial_transactions WHERE sme_id IN (?, ?)", syntheticDemoSme, realSme);
-            jdbc.update("DELETE FROM smes WHERE id IN (?, ?)", syntheticDemoSme, realSme);
+            jdbc.update("DELETE FROM financial_transactions WHERE sme_id IN (?, ?, ?)", syntheticDemoSme, realSme, imposterNamedRealSme);
+            jdbc.update("DELETE FROM smes WHERE id IN (?, ?, ?)", syntheticDemoSme, realSme, imposterNamedRealSme);
         }
 
         assertApiError(

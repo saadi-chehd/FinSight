@@ -10,6 +10,17 @@ public final class FinancialModels {
     public enum Direction { INFLOW, OUTFLOW }
     public enum PaymentStatus { UNPAID, PARTIALLY_PAID, PAID, CANCELLED }
     public enum WarningKind { BELOW_CONFIGURED_BUFFER, POTENTIAL_CASH_SHORTFALL }
+    public enum AgingBucketKind {
+        NOT_YET_DUE("Not yet due"),
+        DAYS_1_30("1-30 days overdue"),
+        DAYS_31_60("31-60 days overdue"),
+        DAYS_61_90("61-90 days overdue"),
+        OVER_90("More than 90 days overdue");
+
+        private final String label;
+        AgingBucketKind(String label) { this.label = label; }
+        public String label() { return label; }
+    }
     public record OpeningCash(LocalDate date, String currency, BigDecimal amount) { }
     public record Movement(long id, Long invoiceId, LocalDate date, String currency,
                            Direction direction, BigDecimal amount) { }
@@ -37,4 +48,12 @@ public final class FinancialModels {
                                  List<InvoicePosition> invoices, List<InvoiceBucket> buckets) {
         public InvoiceSummary { invoices = List.copyOf(invoices); buckets = List.copyOf(buckets); }
     }
+    public record AgingBucketSummary(AgingBucketKind bucket, String label, long count, BigDecimal outstanding) { }
+    public record DirectionAging(Direction direction, long openCount, BigDecimal totalOutstanding,
+                                 long overdueCount, BigDecimal overdueOutstanding,
+                                 List<AgingBucketSummary> buckets) {
+        public DirectionAging { buckets = List.copyOf(buckets); }
+    }
+    public record AgingReport(long smeId, String currency, LocalDate asOfDate,
+                              DirectionAging receivables, DirectionAging payables) { }
 }

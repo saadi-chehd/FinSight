@@ -11,7 +11,9 @@ import {
   LogOut,
   Menu,
   Pencil,
+  Plus,
   RefreshCw,
+  Settings,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -25,16 +27,18 @@ import {
   logoutUser,
   setAuthToken,
   setOnUnauthorized,
+  updateOpeningBalance,
 } from './api/finsightApi';
 import { ApiErrorAlert, Badge, EmptyState, SyntheticProvenanceBanner } from './components/Common';
 import { CashFlowForecastView } from './components/CashFlowForecastView';
 import { InvoicesLedgerView } from './components/InvoicesLedgerView';
 import { ScenarioSimulatorView } from './components/ScenarioSimulatorView';
 import { BankPilotView } from './components/BankPilotView';
+import { SmeManagementModal } from './components/SmeManagementModal';
 import { WelcomePage } from './components/WelcomePage';
 import { AuthPage } from './components/AuthPage';
-import { getFs1PresetForSme, SUPPORTED_CURRENCIES, validateOpeningParams } from './utils/money';
-import { canViewTechnicalDiagnostics } from './utils/forecastLimits';
+import { getFs1PresetForSme, isSyntheticSme, SUPPORTED_CURRENCIES, validateOpeningParams } from './utils/money';
+import { canViewTechnicalDiagnostics, isDemoUser } from './utils/forecastLimits';
 
 const EMPTY_DRAFT = (currency = 'USD') => ({
   openingDate: '',
@@ -80,6 +84,10 @@ export function App() {
   const [committedBySme, setCommittedBySme] = useState({});
   const [editingOpeningBySme, setEditingOpeningBySme] = useState({});
   const [validationErrors, setValidationErrors] = useState({});
+  const [smeModal, setSmeModal] = useState({ open: false, mode: 'create' });
+  const [savingOpening, setSavingOpening] = useState(false);
+  const [openingSaveError, setOpeningSaveError] = useState(null);
+  const [dataRefreshKey, setDataRefreshKey] = useState(0);
 
   const resetSessionState = useCallback((notice = null) => {
     setCurrentUser(null);
@@ -95,6 +103,9 @@ export function App() {
     setCommittedBySme({});
     setEditingOpeningBySme({});
     setValidationErrors({});
+    setSmeModal({ open: false, mode: 'create' });
+    setSavingOpening(false);
+    setOpeningSaveError(null);
     setSmesError(null);
     setMobileNavOpen(false);
     setHealthOpen(false);
@@ -166,6 +177,20 @@ export function App() {
         setSelectedSmeId((prev) =>
           prev && list.some((s) => String(s.id) === String(prev)) ? prev : String(list[0].id),
         );
+        setDraftsBySme((prev) => {
+          const next = { ...prev };
+          for (const s of list) {
+            if (!next[s.id] && s.openingCashDate && s.openingCashAmount) {
+              next[s.id] = {
+                openingDate: s.openingCashDate,
+                openingAmount: s.openingCashAmount,
+                currency: s.currency || 'USD',
+                endDate: '',
+              };
+            }
+          }
+          return next;
+        });
       }
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -261,6 +286,7 @@ export function App() {
   const handleApplyOpening = (e) => {
     e.preventDefault();
     if (!selectedSme) return;
+    setOpeningSaveError(null);
     const candidate = {
       ...currentDraft,
       currency: selectedSme.currency,
@@ -280,6 +306,39 @@ export function App() {
       [selectedSme.id]: check.normalized,
     }));
     setEditingForSelectedSme(false);
+  };
+
+  const handleSaveAndApplyOpening = async () => {
+    if (!selectedSme) return;
+    setOpeningSaveError(null);
+    const candidate = {
+      ...currentDraft,
+      currency: selectedSme.currency,
+    };
+    const check = validateOpeningParams(candidate);
+    if (!check.valid) {
+      setValidationErrors(check.errors);
+      return;
+    }
+    setValidationErrors({});
+    setSavingOpening(true);
+    try {
+      const updated = await updateOpeningBalance(selectedSme.id, {
+        openingDate: check.normalized.openingDate,
+        openingAmount: check.normalized.openingAmount,
+        currency: selectedSme.currency,
+        note: 'Updated from opening cash workspace',
+      });
+      setSmes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setDraftsBySme((prev) => ({ ...prev, [selectedSme.id]: check.normalized }));
+      setCommittedBySme((prev) => ({ ...prev, [selectedSme.id]: check.normalized }));
+      setEditingForSelectedSme(false);
+      setDataRefreshKey((k) => k + 1);
+    } catch (err) {
+      setOpeningSaveError(err);
+    } finally {
+      setSavingOpening(false);
+    }
   };
 
   const handleApplyFs1Preset = () => {
@@ -397,6 +456,10 @@ export function App() {
   }
 
   const isBankAnalyst = currentUser?.role === 'BANK_ANALYST';
+  const isRealOwner = currentUser?.role === 'SME_OWNER' && !isDemoUser(currentUser);
+  const canWriteSme = Boolean(
+    isRealOwner && selectedSme && !isSyntheticSme(selectedSme) && !selectedSme.archivedAt,
+  );
   const effectiveWorkspace = workspace === 'bankpilot' && isBankAnalyst ? 'bankpilot' : 'finsight';
   const roleLabel = isBankAnalyst ? 'BankPilot Analyst' : 'SME Owner';
 
@@ -694,6 +757,28 @@ export function App() {
                           Load FS1 Synthetic Preset ({fs1Preset.key}: {fs1Preset.openingAmount})
                         </button>
                       )}
+                      {isRealOwner && (
+                        <>
+                          {selectedSme && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setSmeModal({ open: true, mode: 'manage' })}
+                            >
+                              <Settings size={13} aria-hidden="true" />
+                              Manage SME
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setSmeModal({ open: true, mode: 'create' })}
+                          >
+                            <Plus size={13} aria-hidden="true" />
+                            New SME
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -714,23 +799,53 @@ export function App() {
                       </div>
                       {!committedParams && (
                         <p className="control-onboarding-sub">
-                          Select an SME and enter an exact 2-decimal opening balance and date range, or load a verified FS1 synthetic preset.
+                          {isRealOwner
+                            ? 'Create or select your SME and enter an exact 2-decimal opening balance and date range.'
+                            : 'Select an SME and enter an exact 2-decimal opening balance and date range, or load a verified FS1 synthetic preset.'}
                         </p>
                       )}
                     </div>
 
-                    {selectedSme && fs1Preset && (
-                      <button
-                        type="button"
-                        className="btn btn-preset btn-sm"
-                        onClick={handleApplyFs1Preset}
-                        title="Populate documented synthetic FS1 opening inputs (FS1-20261018-A: 5000.00, B: 12000.00, C: 8000.00)"
-                      >
-                        <FlaskConical size={14} />
-                        Load FS1 Synthetic Preset ({fs1Preset.key}: {fs1Preset.openingAmount})
-                      </button>
-                    )}
+                    <div className="btn-row">
+                      {selectedSme && fs1Preset && (
+                        <button
+                          type="button"
+                          className="btn btn-preset btn-sm"
+                          onClick={handleApplyFs1Preset}
+                          title="Populate documented synthetic FS1 opening inputs (FS1-20261018-A: 5000.00, B: 12000.00, C: 8000.00)"
+                        >
+                          <FlaskConical size={14} />
+                          Load FS1 Synthetic Preset ({fs1Preset.key}: {fs1Preset.openingAmount})
+                        </button>
+                      )}
+                      {isRealOwner && (
+                        <>
+                          {selectedSme && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setSmeModal({ open: true, mode: 'manage' })}
+                            >
+                              <Settings size={13} aria-hidden="true" />
+                              Manage SME
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => setSmeModal({ open: true, mode: 'create' })}
+                          >
+                            <Plus size={13} aria-hidden="true" />
+                            New SME
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
+                )}
+
+                {openingSaveError && (
+                  <ApiErrorAlert error={openingSaveError} title="Unable to save opening balance" />
                 )}
 
                 <form onSubmit={handleApplyOpening} noValidate hidden={isCompactOpening}>
@@ -805,9 +920,19 @@ export function App() {
                     </div>
 
                     <div className="btn-row">
-                      <button type="submit" className="btn btn-primary" disabled={!selectedSme}>
+                      <button type="submit" className="btn btn-primary" disabled={!selectedSme || savingOpening}>
                         Apply Opening Cash
                       </button>
+                      {canWriteSme && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={savingOpening}
+                          onClick={handleSaveAndApplyOpening}
+                        >
+                          {savingOpening ? 'Saving…' : 'Save Audited Balance'}
+                        </button>
+                      )}
                       {committedParams && (
                         <button type="button" className="btn btn-secondary" onClick={handleClearOpening}>
                           Clear
@@ -818,17 +943,36 @@ export function App() {
                 </form>
               </section>
 
-              <SyntheticProvenanceBanner smeName={selectedSme?.name} />
+              <SyntheticProvenanceBanner sme={selectedSme} />
 
               {!selectedSme && !smesLoading ? (
-                <EmptyState
-                  title="No SMEs assigned to your account"
-                  description="Only explicitly authorized SMEs are visible for your account. Ask an administrator to assign SME access via the provisioning CLI."
-                />
+                isRealOwner ? (
+                  <EmptyState
+                    icon={Building2}
+                    title="Welcome to your FinSight workspace"
+                    description="Your workspace starts completely empty and isolated from synthetic demo data. Create your business workspace (SME) to enter your opening cash balance, issue invoices, and record payments."
+                    action={
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => setSmeModal({ open: true, mode: 'create' })}
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        Create Your First SME
+                      </button>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    title="No SMEs assigned to your account"
+                    description="Only explicitly authorized SMEs are visible for your account. Ask an administrator to assign SME access via the provisioning CLI."
+                  />
+                )
               ) : (
                 <>
                   {activeTab === 'cashflow' && (
                     <CashFlowForecastView
+                      key={`cf-${selectedSme?.id || 'none'}-${dataRefreshKey}`}
                       sme={selectedSme}
                       params={committedParams}
                       user={currentUser}
@@ -840,9 +984,11 @@ export function App() {
                   {activeTab === 'invoices' && (
                     <InvoicesLedgerView
                       sme={selectedSme}
+                      canWrite={canWriteSme}
                       defaultAsOfDate={committedParams?.endDate || ''}
                       defaultFrom={committedParams?.openingDate || ''}
                       defaultTo={committedParams?.endDate || ''}
+                      onDataChanged={() => setDataRefreshKey((k) => k + 1)}
                     />
                   )}
                   {activeTab === 'scenarios' && (
@@ -856,6 +1002,46 @@ export function App() {
           )}
         </main>
       </div>
+
+      <SmeManagementModal
+        open={smeModal.open}
+        mode={smeModal.mode}
+        sme={selectedSme}
+        onClose={() => setSmeModal((prev) => ({ ...prev, open: false }))}
+        onSaved={(savedSme, meta) => {
+          setSmes((prev) => {
+            const exists = prev.some((s) => s.id === savedSme.id);
+            return exists ? prev.map((s) => (s.id === savedSme.id ? savedSme : s)) : [...prev, savedSme];
+          });
+          if (meta?.mode === 'create') {
+            setSelectedSmeId(String(savedSme.id));
+            setSmeModal({ open: false, mode: 'create' });
+          } else if (meta?.mode === 'update') {
+            setSmeModal({ open: false, mode: 'manage' });
+          }
+          if (savedSme.openingCashDate && savedSme.openingCashAmount) {
+            setDraftsBySme((prev) => ({
+              ...prev,
+              [savedSme.id]: {
+                ...(prev[savedSme.id] || EMPTY_DRAFT(savedSme.currency)),
+                openingDate: savedSme.openingCashDate,
+                openingAmount: savedSme.openingCashAmount,
+                currency: savedSme.currency,
+              },
+            }));
+          }
+          setDataRefreshKey((k) => k + 1);
+        }}
+        onArchived={(archivedSme) => {
+          setSmes((prev) => {
+            const remaining = prev.filter((s) => s.id !== archivedSme.id);
+            setSelectedSmeId(remaining.length > 0 ? String(remaining[0].id) : '');
+            return remaining;
+          });
+          setSmeModal({ open: false, mode: 'create' });
+          setDataRefreshKey((k) => k + 1);
+        }}
+      />
     </div>
   );
 }

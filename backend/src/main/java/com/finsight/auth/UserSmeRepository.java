@@ -1,6 +1,9 @@
 package com.finsight.auth;
 
 import com.finsight.api.FinancialApiModels.SmeSummary;
+import com.finsight.api.MoneyCodec;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -11,8 +14,6 @@ import org.springframework.stereotype.Repository;
 public class UserSmeRepository {
     public static final String ROLE_OWNER = "OWNER";
     public static final String ROLE_ASSIGNED_ANALYST = "ASSIGNED_ANALYST";
-    // Interim Phase 1.1 marker; replace with an immutable synthetic column before Phase 2 adds SME creation/renaming.
-    public static final String SYNTHETIC_DEMO_NAME_PREFIX = "SYNTHETIC FS1-";
 
     private final JdbcClient jdbc;
 
@@ -46,7 +47,7 @@ public class UserSmeRepository {
             WHERE us.user_id = :userId
               AND us.sme_id = :smeId
               AND us.relationship_role = :relationshipRole
-              AND s.name LIKE 'SYNTHETIC FS1-%'
+              AND s.is_synthetic = TRUE
             LIMIT 1
             """)
             .param("userId", userId)
@@ -58,45 +59,80 @@ public class UserSmeRepository {
         return found != null;
     }
 
+    public boolean hasRealOwnerAccess(long userId, long smeId) {
+        Integer found = jdbc.sql("""
+            SELECT 1
+            FROM user_smes us
+            JOIN smes s ON s.id = us.sme_id
+            WHERE us.user_id = :userId
+              AND us.sme_id = :smeId
+              AND us.relationship_role = :relationshipRole
+              AND s.is_synthetic = FALSE
+            LIMIT 1
+            """)
+            .param("userId", userId)
+            .param("smeId", smeId)
+            .param("relationshipRole", ROLE_OWNER)
+            .query(Integer.class)
+            .optional()
+            .orElse(null);
+        return found != null;
+    }
+
     public List<SmeSummary> findAccessibleSmes(long userId, String relationshipRole) {
+        return findAccessibleSmes(userId, relationshipRole, false);
+    }
+
+    public List<SmeSummary> findAccessibleSmes(long userId, String relationshipRole, boolean includeArchived) {
+        String archiveClause = includeArchived ? "" : " AND s.archived_at IS NULL ";
         return jdbc.sql("""
-            SELECT s.id, s.name, s.currency, s.created_at
+            SELECT s.id, s.name, s.currency, s.created_at, s.is_synthetic, s.archived_at,
+                   s.opening_cash_date, s.opening_cash_amount, s.opening_cash_updated_at
             FROM smes s
             JOIN user_smes us ON us.sme_id = s.id
             WHERE us.user_id = :userId
               AND us.relationship_role = :relationshipRole
-            ORDER BY s.id
-            """)
+            """ + archiveClause + "\nORDER BY s.id\n")
             .param("userId", userId)
             .param("relationshipRole", relationshipRole)
-            .query((rs, row) -> new SmeSummary(
-                rs.getLong("id"),
-                rs.getString("name"),
-                rs.getString("currency"),
-                rs.getObject("created_at", OffsetDateTime.class)
-            ))
+            .query(UserSmeRepository::mapSmeSummary)
             .list();
     }
 
     public List<SmeSummary> findAccessibleSyntheticSmes(long userId, String relationshipRole) {
+        return findAccessibleSyntheticSmes(userId, relationshipRole, false);
+    }
+
+    public List<SmeSummary> findAccessibleSyntheticSmes(long userId, String relationshipRole, boolean includeArchived) {
+        String archiveClause = includeArchived ? "" : " AND s.archived_at IS NULL ";
         return jdbc.sql("""
-            SELECT s.id, s.name, s.currency, s.created_at
+            SELECT s.id, s.name, s.currency, s.created_at, s.is_synthetic, s.archived_at,
+                   s.opening_cash_date, s.opening_cash_amount, s.opening_cash_updated_at
             FROM smes s
             JOIN user_smes us ON us.sme_id = s.id
             WHERE us.user_id = :userId
               AND us.relationship_role = :relationshipRole
-              AND s.name LIKE 'SYNTHETIC FS1-%'
-            ORDER BY s.id
-            """)
+              AND s.is_synthetic = TRUE
+            """ + archiveClause + "\nORDER BY s.id\n")
             .param("userId", userId)
             .param("relationshipRole", relationshipRole)
-            .query((rs, row) -> new SmeSummary(
-                rs.getLong("id"),
-                rs.getString("name"),
-                rs.getString("currency"),
-                rs.getObject("created_at", OffsetDateTime.class)
-            ))
+            .query(UserSmeRepository::mapSmeSummary)
             .list();
+    }
+
+    private static SmeSummary mapSmeSummary(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        BigDecimal openingAmount = rs.getBigDecimal("opening_cash_amount");
+        return new SmeSummary(
+            rs.getLong("id"),
+            rs.getString("name"),
+            rs.getString("currency"),
+            rs.getObject("created_at", OffsetDateTime.class),
+            rs.getBoolean("is_synthetic"),
+            rs.getObject("archived_at", OffsetDateTime.class),
+            rs.getObject("opening_cash_date", LocalDate.class),
+            openingAmount == null ? null : MoneyCodec.format(openingAmount),
+            rs.getObject("opening_cash_updated_at", OffsetDateTime.class)
+        );
     }
 
     public int revokeInvalidDemoAssignments(long userId, String expectedRelationshipRole) {
@@ -108,7 +144,7 @@ public class UserSmeRepository {
                 OR NOT EXISTS (
                     SELECT 1 FROM smes s
                     WHERE s.id = user_smes.sme_id
-                      AND s.name LIKE 'SYNTHETIC FS1-%'
+                      AND s.is_synthetic = TRUE
                 )
               )
             """)
@@ -146,7 +182,7 @@ public class UserSmeRepository {
         return jdbc.sql("""
             SELECT id
             FROM smes
-            WHERE name LIKE 'SYNTHETIC FS1-%'
+            WHERE is_synthetic = TRUE
             ORDER BY id
             """)
             .query(Long.class)

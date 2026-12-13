@@ -352,7 +352,7 @@ public class BankPilotCopilotService {
             - Cite exact numbers, dates, and invoice references from the verified evidence JSON; never invent figures.
             - Frame forecasts as conditional mathematical estimates, not guarantees.
             - Never issue automated lending verdicts, numerical ratings, probability estimates of default, or approval/rejection decisions. Human analysts retain full decision accountability.
-            - If the SME name contains SYNTHETIC, remind the analyst that this is synthetic FS1 review data.
+            - If isSynthetic is true in the evidence envelope, remind the analyst that this is synthetic FS1 review data.
             - Return strict JSON with keys "reply" (string) and "recommendedNextSteps" (array of 3 to 5 concise actionable strings).
             """;
     }
@@ -362,6 +362,7 @@ public class BankPilotCopilotService {
         Map<String, Object> evidenceEnvelope = new LinkedHashMap<>();
         evidenceEnvelope.put("smeId", sme.id());
         evidenceEnvelope.put("currency", sme.currency());
+        evidenceEnvelope.put("isSynthetic", sme.isSynthetic());
         evidenceEnvelope.put("smeName", safeSmeName);
         evidenceEnvelope.put("evidence", evidence);
 
@@ -425,7 +426,7 @@ public class BankPilotCopilotService {
     ) {
         String ccy = sme.currency();
         String prompt = latestUserPrompt == null ? "" : latestUserPrompt.toLowerCase(Locale.ROOT);
-        boolean synthetic = sme.name() != null && sme.name().toUpperCase(Locale.ROOT).contains("SYNTHETIC");
+        boolean synthetic = sme.isSynthetic();
 
         String topRefs = formatTopRefs(evidence.topOverdueInvoices(), ccy);
         String forecastClause = evidence.forecast30d() != null
