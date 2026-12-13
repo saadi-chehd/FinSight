@@ -116,6 +116,78 @@ public class FinancialCalculator {
         return new InvoiceSummary(smeId, currency, asOf, positions, buckets);
     }
 
+    public AgingReport agingReport(long smeId, String currency, LocalDate asOf,
+                                   List<Invoice> invoices, List<Movement> movements) {
+        InvoiceSummary summary = invoiceSummary(smeId, currency, asOf, invoices, movements);
+        DirectionAging receivables = computeDirectionAging(Direction.INFLOW, asOf, summary.invoices());
+        DirectionAging payables = computeDirectionAging(Direction.OUTFLOW, asOf, summary.invoices());
+        return new AgingReport(smeId, currency, asOf, receivables, payables);
+    }
+
+    private static DirectionAging computeDirectionAging(Direction direction, LocalDate asOf,
+                                                        List<InvoicePosition> positions) {
+        Map<AgingBucketKind, BigDecimal> sums = new EnumMap<>(AgingBucketKind.class);
+        Map<AgingBucketKind, Long> counts = new EnumMap<>(AgingBucketKind.class);
+        for (AgingBucketKind kind : AgingBucketKind.values()) {
+            sums.put(kind, Money.ZERO);
+            counts.put(kind, 0L);
+        }
+
+        long openCount = 0;
+        BigDecimal totalOutstanding = Money.ZERO;
+        long overdueCount = 0;
+        BigDecimal overdueOutstanding = Money.ZERO;
+
+        for (InvoicePosition pos : positions) {
+            if (pos.direction() != direction
+                || pos.effectiveStatus() == PaymentStatus.CANCELLED
+                || pos.outstanding().signum() <= 0) {
+                continue;
+            }
+            AgingBucketKind bucket = classifyAgingBucket(pos.dueDate(), asOf);
+            counts.merge(bucket, 1L, Long::sum);
+            sums.merge(bucket, pos.outstanding(), BigDecimal::add);
+
+            openCount++;
+            totalOutstanding = totalOutstanding.add(pos.outstanding());
+            if (bucket != AgingBucketKind.NOT_YET_DUE) {
+                overdueCount++;
+                overdueOutstanding = overdueOutstanding.add(pos.outstanding());
+            }
+        }
+
+        List<AgingBucketSummary> bucketList = new ArrayList<>();
+        for (AgingBucketKind kind : AgingBucketKind.values()) {
+            bucketList.add(new AgingBucketSummary(
+                kind, kind.label(), counts.get(kind), Money.exact(sums.get(kind))));
+        }
+        return new DirectionAging(
+            direction,
+            openCount,
+            Money.exact(totalOutstanding),
+            overdueCount,
+            Money.exact(overdueOutstanding),
+            bucketList
+        );
+    }
+
+    private static AgingBucketKind classifyAgingBucket(LocalDate dueDate, LocalDate asOf) {
+        long daysPastDue = ChronoUnit.DAYS.between(dueDate, asOf);
+        if (daysPastDue <= 0) {
+            return AgingBucketKind.NOT_YET_DUE;
+        }
+        if (daysPastDue <= 30) {
+            return AgingBucketKind.DAYS_1_30;
+        }
+        if (daysPastDue <= 60) {
+            return AgingBucketKind.DAYS_31_60;
+        }
+        if (daysPastDue <= 90) {
+            return AgingBucketKind.DAYS_61_90;
+        }
+        return AgingBucketKind.OVER_90;
+    }
+
     private static void validateMovements(List<Movement> movements, String currency) {
         required(movements, "Movements");
         Set<Long> ids = new HashSet<>();

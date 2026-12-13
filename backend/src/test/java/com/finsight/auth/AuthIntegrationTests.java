@@ -1,7 +1,11 @@
 package com.finsight.auth;
 
+import com.finsight.FinancialRecordRepository;
 import com.finsight.PostgresTestSupport;
 import com.finsight.auth.AuthModels.DemoLoginRequest;
+import com.finsight.bankpilot.GeminiCopilotClient;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -17,12 +21,17 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -32,7 +41,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
-    "auth.require-api-auth=true",
     "auth.demo-enabled=true"
 })
 class AuthIntegrationTests extends PostgresTestSupport {
@@ -41,6 +49,8 @@ class AuthIntegrationTests extends PostgresTestSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired AuthRepository authRepository;
     @Autowired PasswordHasher passwordHasher;
+    @Autowired FinancialRecordRepository records;
+    @MockitoBean GeminiCopilotClient geminiCopilotClient;
 
     private final Set<String> createdEmails = new HashSet<>(Set.of("sme@finsight.local", "analyst@bankpilot.local"));
 
@@ -119,12 +129,28 @@ class AuthIntegrationTests extends PostgresTestSupport {
             "/api/auth/register"
         );
 
-        // Invalid inputs -> 400 ApiError
+        // Invalid inputs & privilege escalation attempts
+        assertApiError(
+            mockMvc.perform(post("/api/auth/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of(
+                        "email", uniqueEmail("escalate"),
+                        "fullName", "Escalator",
+                        "password", "ValidPass123",
+                        "role", "BANK_ANALYST"
+                    ))))
+                .andExpect(status().isForbidden())
+                .andReturn(),
+            403,
+            "/api/auth/register"
+        );
+
         for (Map<String, String> badPayload : List.of(
             Map.of("email", uniqueEmail("shortpw"), "fullName", "Bob", "password", "short", "role", "SME_OWNER"),
+            Map.of("email", uniqueEmail("longpw"), "fullName", "Bob", "password", "A".repeat(73), "role", "SME_OWNER"),
             Map.of("email", uniqueEmail("badrole"), "fullName", "Bob", "password", "ValidPass123", "role", "ADMIN"),
             Map.of("email", "not-an-email", "fullName", "Bob", "password", "ValidPass123", "role", "SME_OWNER"),
-            Map.of("email", uniqueEmail("blankname"), "fullName", "   ", "password", "ValidPass123", "role", "BANK_ANALYST")
+            Map.of("email", uniqueEmail("blankname"), "fullName", "   ", "password", "ValidPass123", "role", "SME_OWNER")
         )) {
             assertApiError(
                 mockMvc.perform(post("/api/auth/register")
@@ -141,15 +167,7 @@ class AuthIntegrationTests extends PostgresTestSupport {
     @Test
     void logsInWithValidCredentialsAndRejectsBadCredentials() throws Exception {
         String email = uniqueEmail("analyst");
-        mockMvc.perform(post("/api/auth/register")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "email", email,
-                    "fullName", "Bank Analyst",
-                    "password", "CorrectPass#1",
-                    "role", "BANK_ANALYST"
-                ))))
-            .andExpect(status().isCreated());
+        authRepository.insertUser(email, "Bank Analyst", passwordHasher.hash("CorrectPass#1"), "BANK_ANALYST");
 
         MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -224,6 +242,59 @@ class AuthIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$.user.fullName").value("Demo BankPilot Analyst"))
             .andExpect(jsonPath("$.user.role").value("BANK_ANALYST"));
 
+        // Verify demo analyst scopes strictly to is_synthetic=TRUE (even rejecting real SMEs with SYNTHETIC FS1- names)
+        long syntheticDemoSme = records.createSyntheticSme("SYNTHETIC FS1-99999998-A Demo Entity", "USD");
+        long realSme = records.createSme("Real Private Co", "USD");
+        long imposterNamedRealSme = records.createSme("SYNTHETIC FS1-99999998-B Imposter Real Co", "USD");
+        try {
+            records.recordTransaction(syntheticDemoSme, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "OTHER", new BigDecimal("100.00"));
+            MvcResult demoAnalystLogin = mockMvc.perform(post("/api/auth/demo")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("role", "BANK_ANALYST"))))
+                .andExpect(status().isOk())
+                .andReturn();
+            String analystToken = objectMapper.readTree(demoAnalystLogin.getResponse().getContentAsString())
+                .get("token").asString();
+
+            MvcResult listRes = mockMvc.perform(get("/api/smes")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken))
+                .andExpect(status().isOk())
+                .andReturn();
+            JsonNode listed = objectMapper.readTree(listRes.getResponse().getContentAsString());
+            assertTrue(listed.size() >= 1);
+            for (JsonNode row : listed) {
+                assertTrue(row.get("isSynthetic").asBoolean());
+                assertNotEquals(realSme, row.get("id").asLong());
+                assertNotEquals(imposterNamedRealSme, row.get("id").asLong());
+            }
+
+            mockMvc.perform(get("/api/smes/{id}/transactions", realSme)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken))
+                .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/smes/{id}/transactions", imposterNamedRealSme)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken))
+                .andExpect(status().isForbidden());
+
+            when(geminiCopilotClient.isConfigured()).thenReturn(true);
+            mockMvc.perform(post("/api/smes/{id}/bankpilot/chat", syntheticDemoSme)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of(
+                        "openingDate", "2024-01-01",
+                        "openingAmount", "5000.00",
+                        "currency", "USD",
+                        "endDate", "2024-01-02",
+                        "model", "drift_calendar",
+                        "messages", List.of(Map.of("role", "user", "content", "Review"))
+                    ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.engineMode").value("DETERMINISTIC_COPILOT"));
+            verify(geminiCopilotClient, never()).generateAdvisory(any(), any());
+        } finally {
+            jdbc.update("DELETE FROM financial_transactions WHERE sme_id IN (?, ?, ?)", syntheticDemoSme, realSme, imposterNamedRealSme);
+            jdbc.update("DELETE FROM smes WHERE id IN (?, ?, ?)", syntheticDemoSme, realSme, imposterNamedRealSme);
+        }
+
         assertApiError(
             mockMvc.perform(post("/api/auth/demo")
                     .contentType(MediaType.APPLICATION_JSON)
@@ -234,7 +305,14 @@ class AuthIntegrationTests extends PostgresTestSupport {
             "/api/auth/demo"
         );
 
-        AuthService disabledDemoService = new AuthService(authRepository, passwordHasher, false, 168);
+        AuthService disabledDemoService = new AuthService(
+            authRepository,
+            userSmeRepository,
+            passwordHasher,
+            false,
+            168,
+            30
+        );
         AuthException ex = assertThrows(
             AuthException.class,
             () -> disabledDemoService.demoLogin(new DemoLoginRequest("SME_OWNER"))
@@ -330,6 +408,23 @@ class AuthIntegrationTests extends PostgresTestSupport {
             "/api/auth/me"
         );
 
+        // Stale/invalid Bearer header on public routes must not block health, registration, or login
+        mockMvc.perform(get("/api/health")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer stale-invalid-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("UP"));
+
+        mockMvc.perform(post("/api/auth/register")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer stale-invalid-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "email", uniqueEmail("stale-bearer-reg"),
+                    "fullName", "Stale Bearer User",
+                    "password", "ValidPass123",
+                    "role", "SME_OWNER"
+                ))))
+            .andExpect(status().isCreated());
+
         // Logout revokes token -> 204, subsequent calls -> 401
         mockMvc.perform(post("/api/auth/logout")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
@@ -359,6 +454,39 @@ class AuthIntegrationTests extends PostgresTestSupport {
             401,
             "/api/auth/logout"
         );
+    }
+
+    @Test
+    void rejectsReservedDemoEmailRegistrationAndPasswordLoginEvenWhenDemoEnabled() throws Exception {
+        for (String demoEmail : List.of("sme@finsight.local", "SME@FinSight.Local", "analyst@bankpilot.local")) {
+            assertApiError(
+                mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                            "email", demoEmail,
+                            "fullName", "Hijack Attempt",
+                            "password", "SuperSecret123!",
+                            "role", "SME_OWNER"
+                        ))))
+                    .andExpect(status().isForbidden())
+                    .andReturn(),
+                403,
+                "/api/auth/register"
+            );
+
+            assertApiError(
+                mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                            "email", demoEmail,
+                            "password", "SuperSecret123!"
+                        ))))
+                    .andExpect(status().isUnauthorized())
+                    .andReturn(),
+                401,
+                "/api/auth/login"
+            );
+        }
     }
 
     @Test

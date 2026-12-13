@@ -185,4 +185,21 @@ public final class ForecastModels {
             forecasts = List.copyOf(forecasts);
         }
     }
+
+    public record ForecastReadinessResponse(
+            long smeId,
+            String currency,
+            String model,
+            List<Integer> requestedHorizons,
+            long availableHistoryDays,
+            long recordedTransactionCount,
+            int minimumHistoryDaysRequired,
+            boolean ready,
+            int maxSupportedHorizon,
+            String recommendedModel,
+            String guidance) {
+        public ForecastReadinessResponse {
+            requestedHorizons = List.copyOf(requestedHorizons);
+        }
+    }
 }

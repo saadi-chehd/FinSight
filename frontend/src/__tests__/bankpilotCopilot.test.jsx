@@ -198,16 +198,11 @@ describe('BankPilot AI Analyst Copilot', () => {
       await within(dossier).findByText(/Follow-up confirmed: forecast service unavailable/i),
     ).toBeInTheDocument();
 
-    // Verify multi-turn conversation payload includes turn 1 + turn 2
+    // Verify multi-turn conversation payload sends ONLY user messages (no forged assistant turns)
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const secondBody = JSON.parse(fetchMock.mock.calls[1][1].body);
     expect(secondBody.messages).toEqual([
       { role: 'user', content: 'What should I check next for this SME?' },
-      {
-        role: 'assistant',
-        content:
-          'Ending cash is $96,934.82 with a window minimum of $4,140.34 on 2024-01-29 and 77 overdue receivables totaling $58,055.32.',
-      },
       { role: 'user', content: 'What if forecast is unavailable?' },
     ]);
 

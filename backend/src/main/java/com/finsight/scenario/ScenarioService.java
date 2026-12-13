@@ -1,10 +1,13 @@
 package com.finsight.scenario;
 
+import com.finsight.api.ConflictException;
+import com.finsight.api.FinancialApiModels.SmeSummary;
 import com.finsight.api.MoneyCodec;
 import com.finsight.api.ResourceNotFoundException;
 import com.finsight.financial.FinancialModels.Movement;
 import com.finsight.financial.FinancialModels.OpeningCash;
 import com.finsight.financial.FinancialReadRepository;
+import com.finsight.sme.SmeManagementRepository;
 import com.finsight.scenario.ScenarioModels.CreateScenarioInputRequest;
 import com.finsight.scenario.ScenarioModels.CreateScenarioRequest;
 import com.finsight.scenario.ScenarioModels.NewScenarioInput;
@@ -30,9 +33,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class ScenarioService {
     private static final int MAX_NAME_LENGTH = 200;
     private static final int MAX_DELAY_DAYS = 3650;
+    private static final int MAX_INPUTS = 50;
 
     private final ScenarioRepository scenarioRepository;
     private final FinancialReadRepository financialReadRepository;
+    private final SmeManagementRepository smeManagementRepository;
     private final ScenarioCalculator scenarioCalculator;
     private final BigDecimal threshold;
     private final int maxDays;
@@ -40,12 +45,14 @@ public class ScenarioService {
     public ScenarioService(
         ScenarioRepository scenarioRepository,
         FinancialReadRepository financialReadRepository,
+        SmeManagementRepository smeManagementRepository,
         ScenarioCalculator scenarioCalculator,
         @Value("${financial.liquidity-warning-threshold}") BigDecimal threshold,
         @Value("${financial.max-report-days}") int maxDays
     ) {
         this.scenarioRepository = scenarioRepository;
         this.financialReadRepository = financialReadRepository;
+        this.smeManagementRepository = smeManagementRepository;
         this.scenarioCalculator = scenarioCalculator;
         this.threshold = MoneyCodec.exact(threshold);
         if (this.threshold.signum() < 0) {
@@ -77,7 +84,8 @@ public class ScenarioService {
         List<CreateScenarioInputRequest> rawInputs = request.inputs() == null ? List.of() : request.inputs();
 
         List<NewScenarioInput> validatedInputs = validateInputs(kind, rawInputs);
-        String currency = financialReadRepository.currency(smeId);
+        SmeSummary sme = requireWritableActiveSme(smeId);
+        String currency = sme.currency();
 
         if (kind == ScenarioKind.LATE_PAYMENT) {
             Set<Long> requestedInvoiceIds = new HashSet<>(validatedInputs.size());
@@ -100,10 +108,21 @@ public class ScenarioService {
     public void deleteScenario(long smeId, long scenarioId) {
         validatePositiveId(smeId, "SME ID");
         validatePositiveId(scenarioId, "Scenario ID");
-        financialReadRepository.currency(smeId);
+        requireWritableActiveSme(smeId);
         if (!scenarioRepository.deleteScenario(smeId, scenarioId)) {
             throw new ResourceNotFoundException("Unknown scenario");
         }
+    }
+
+    private SmeSummary requireWritableActiveSme(long smeId) {
+        SmeSummary sme = smeManagementRepository.findSmeForShare(smeId);
+        if (sme.isSynthetic()) {
+            throw new ConflictException("Synthetic demo SMEs cannot be modified");
+        }
+        if (sme.archivedAt() != null) {
+            throw new ConflictException("Archived SME cannot be modified");
+        }
+        return sme;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -173,6 +192,9 @@ public class ScenarioService {
         ScenarioKind kind,
         List<CreateScenarioInputRequest> rawInputs
     ) {
+        if (rawInputs.size() > MAX_INPUTS) {
+            throw new IllegalArgumentException("Scenario inputs must not exceed " + MAX_INPUTS + " entries");
+        }
         for (CreateScenarioInputRequest item : rawInputs) {
             if (item == null) {
                 throw new IllegalArgumentException("Scenario input item cannot be null");

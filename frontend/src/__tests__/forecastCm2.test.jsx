@@ -156,7 +156,13 @@ describe('CM2 Forecast Model Selection and Provenance UI', () => {
     const fetchMock = createCm2FetchMock();
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<CashFlowForecastView sme={SAMPLE_SME} params={SAMPLE_PARAMS} />);
+    render(
+      <CashFlowForecastView
+        sme={SAMPLE_SME}
+        params={SAMPLE_PARAMS}
+        user={{ email: 'analyst@bankpilot.local', role: 'BANK_ANALYST' }}
+      />,
+    );
 
     const modelSelect = screen.getByLabelText(/Forecasting Model/i);
     expect(modelSelect.value).toBe('ensemble_ml');

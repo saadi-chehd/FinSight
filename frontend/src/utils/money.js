@@ -41,11 +41,15 @@ export const FS1_SYNTHETIC_PRESETS = {
 };
 
 export function isSyntheticSme(smeOrName) {
+  if (typeof smeOrName === 'object' && smeOrName !== null && typeof smeOrName.isSynthetic === 'boolean') {
+    return smeOrName.isSynthetic;
+  }
   const name = typeof smeOrName === 'string' ? smeOrName : smeOrName?.name;
   return Boolean(name && name.toUpperCase().includes('SYNTHETIC'));
 }
 
 export function getFs1PresetForSme(sme) {
+  if (sme && sme.isSynthetic === false) return null;
   if (!sme?.name) return null;
   const upper = sme.name.toUpperCase();
   for (const [key, preset] of Object.entries(FS1_SYNTHETIC_PRESETS)) {

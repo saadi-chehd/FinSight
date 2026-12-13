@@ -17,6 +17,7 @@ import {
   FORECAST_MODELS,
   getCashFlow,
   getEnsembleWeightRows,
+  getFinancialSummary,
   getForecast,
   getFriendlyErrorMessage,
 } from '../api/mobileApi';
@@ -43,6 +44,8 @@ export function OverviewScreen({
   user,
   sme,
   params,
+  canCreateSme = false,
+  onOpenCreateSme,
   onOpenOpeningSheet,
   onApplyFs1Preset,
   fs1Preset,
@@ -51,6 +54,7 @@ export function OverviewScreen({
   const [cashFlowLoading, setCashFlowLoading] = useState(false);
   const [cashFlowError, setCashFlowError] = useState(null);
   const [cashFlowNonce, setCashFlowNonce] = useState(0);
+  const [summaryData, setSummaryData] = useState(null);
 
   const [model, setModel] = useState('ensemble_ml');
   const [horizons, setHorizons] = useState('7,30');
@@ -110,6 +114,14 @@ export function OverviewScreen({
         if (!controller.signal.aborted) {
           setCashFlowLoading(false);
         }
+      });
+
+    getFinancialSummary(smeId, { asOfDate: endDate, openingDate, openingAmount, currency }, controller.signal)
+      .then((sumRes) => {
+        if (!controller.signal.aborted) setSummaryData(sumRes);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSummaryData(null);
       });
 
     return () => controller.abort();
@@ -267,6 +279,34 @@ export function OverviewScreen({
   const heroParts = kpis ? splitMoneyParts(kpis.endingClosing, reportCurrency) : null;
 
   if (!sme || !params) {
+    if (!sme && canCreateSme && typeof onOpenCreateSme === 'function') {
+      return (
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.emptyContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <GlassCard tone="default" padding={20}>
+            <View style={styles.emptyIconWrap}>
+              <Ionicons name="business-outline" size={26} color={COLORS.cobalt} />
+            </View>
+            <Text style={styles.emptyTitle}>Create Your First SME Workspace</Text>
+            <Text style={styles.emptyBody}>
+              Your registered account starts empty and isolated from synthetic demo data. Create your SME to enter an opening cash balance, add invoices, and track transactions.
+            </Text>
+            <Pressable
+              style={({ pressed }) => [styles.primaryBtn, pressed && styles.btnPressed]}
+              onPress={onOpenCreateSme}
+              accessibilityRole="button"
+              accessibilityLabel="Create SME"
+            >
+              <Ionicons name="add-circle-outline" size={18} color={COLORS.white} />
+              <Text style={styles.primaryBtnText}>Create SME</Text>
+            </Pressable>
+          </GlassCard>
+        </ScrollView>
+      );
+    }
     return (
       <ScrollView
         style={styles.scroll}
@@ -484,6 +524,34 @@ export function OverviewScreen({
               </GlassCard>
             </View>
           </View>
+
+          {summaryData && (
+            <GlassCard tone="default" padding={14}>
+              <Text style={[TYPOGRAPHY.label, { marginBottom: 8 }]}>
+                AR / AP Position (As of {summaryData.asOfDate})
+              </Text>
+              <View style={styles.kpiRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.kpiLabel}>Receivables Open</Text>
+                  <Text style={[styles.kpiValue, styles.textPositive]} numberOfLines={1}>
+                    {formatMoneyDisplay(summaryData.receivablesOutstanding, reportCurrency)}
+                  </Text>
+                  <Text style={styles.kpiMeta}>
+                    Overdue {formatMoneyDisplay(summaryData.receivablesOverdue, reportCurrency)}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.kpiLabel}>Payables Open</Text>
+                  <Text style={styles.kpiValue} numberOfLines={1}>
+                    {formatMoneyDisplay(summaryData.payablesOutstanding, reportCurrency)}
+                  </Text>
+                  <Text style={styles.kpiMeta}>
+                    Overdue {formatMoneyDisplay(summaryData.payablesOverdue, reportCurrency)}
+                  </Text>
+                </View>
+              </View>
+            </GlassCard>
+          )}
         </>
       )}
 

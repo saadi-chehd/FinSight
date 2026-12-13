@@ -38,7 +38,7 @@ public final class SyntheticDataLoader {
             boolean inserted=ids.isEmpty();
             if (!inserted && ids.size()!=data.companies().size()) throw new IllegalStateException("Partial synthetic namespace exists; refusing to overwrite");
             if (inserted) {
-                for (var c:data.companies()) ids.put(c.key(),jdbc.queryForObject("INSERT INTO smes(name,currency) VALUES (?,?) RETURNING id",Long.class,c.name(),c.currency()));
+                for (var c:data.companies()) ids.put(c.key(),jdbc.queryForObject("INSERT INTO smes(name,currency,is_synthetic) VALUES (?,?,TRUE) RETURNING id",Long.class,c.name(),c.currency()));
                 Map<String,Long> invoiceIds=new HashMap<>();
                 for (var b:data.invoices()) {
                     long id=jdbc.queryForObject("""
@@ -84,6 +84,7 @@ public final class SyntheticDataLoader {
         for (int index=0;index<data.companies().size();index++) {
             var c=data.companies().get(index); long id=ids.get(c.key());
             if (!c.currency().equals(jdbc.queryForObject("SELECT currency FROM smes WHERE id=?",String.class,id))) throw new IllegalStateException("Existing synthetic SME differs");
+            if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT is_synthetic FROM smes WHERE id=?",Boolean.class,id))) throw new IllegalStateException("Existing synthetic SME lacks is_synthetic=true marker");
             var actualInvoices=jdbc.query("SELECT * FROM invoices WHERE sme_id=? ORDER BY reference",(rs,row)->new SyntheticDataset.Bill(
                 rs.getString("reference"),c.key(),Direction.valueOf(rs.getString("direction")),rs.getBigDecimal("amount"),
                 rs.getObject("issue_date",java.time.LocalDate.class),rs.getObject("due_date",java.time.LocalDate.class),PaymentStatus.valueOf(rs.getString("payment_status"))),id);

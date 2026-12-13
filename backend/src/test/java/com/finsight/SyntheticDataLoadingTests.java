@@ -43,6 +43,7 @@ class SyntheticDataLoadingTests extends PostgresTestSupport {
         var first=loader.load(data); assertTrue(first.inserted()); assertEquals(3,first.companyIds().size());
         for (var company:data.companies()) {
             long id=first.companyIds().get(company.key());
+            assertEquals(Boolean.TRUE,jdbc.queryForObject("SELECT is_synthetic FROM smes WHERE id=?",Boolean.class,id));
             assertEquals(data.invoices().stream().filter(i->i.companyKey().equals(company.key())).count(),jdbc.queryForObject("SELECT count(*) FROM invoices WHERE sme_id=?",Long.class,id));
             assertEquals(data.transactions().stream().filter(t->t.companyKey().equals(company.key())).count(),jdbc.queryForObject("SELECT count(*) FROM financial_transactions WHERE sme_id=?",Long.class,id));
             var summary=reports.invoiceSummary(id,data.end());
@@ -53,6 +54,7 @@ class SyntheticDataLoadingTests extends PostgresTestSupport {
         var second=loader.load(data); assertFalse(second.inserted()); assertEquals(first.companyIds(),second.companyIds());
         assertEquals(first.closingBalances(),loader.verify(data).closingBalances());
         assertEquals("EUR",jdbc.queryForObject("SELECT currency FROM smes WHERE id=?",String.class,unrelated));
+        assertEquals(Boolean.FALSE,jdbc.queryForObject("SELECT is_synthetic FROM smes WHERE id=?",Boolean.class,unrelated));
     }
     @Test
     void detectsChangedLoadedDataWithoutOverwritingIt() {

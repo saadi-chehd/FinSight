@@ -26,6 +26,7 @@ import {
   isValidIsoDate,
   validateMoneyInput,
 } from '../utils/money';
+import { isDemoUser } from '../utils/forecastLimits';
 import Badge from '../components/Badge';
 import GlassCard from '../components/GlassCard';
 
@@ -76,7 +77,10 @@ function formatScenarioInputsSummary(scenario, currency, invoiceMap) {
   return `${inputs.length} input(s)`;
 }
 
-export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
+export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }) {
+  const isAnalystReadOnly = user?.role === 'BANK_ANALYST';
+  const isDemoReadOnly = isDemoUser(user);
+  const canMutateScenarios = !isAnalystReadOnly && !isDemoReadOnly;
   const [workflowTab, setWorkflowTab] = useState('simulate');
   const userPickedTabRef = useRef(false);
 
@@ -129,7 +133,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
         const list = Array.isArray(data) ? data : [];
         setScenarios(list);
         if (!userPickedTabRef.current) {
-          setWorkflowTab(list.length > 0 ? 'simulate' : 'create');
+          setWorkflowTab(canMutateScenarios && list.length === 0 ? 'create' : 'simulate');
         }
       } catch (err) {
         if (err?.name !== 'AbortError') {
@@ -547,6 +551,17 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      {!canMutateScenarios && (
+        <GlassCard tone="cobalt">
+          <Text style={styles.noticeTitle}>Read-Only Scenario Access</Text>
+          <Text style={styles.noticeText}>
+            {isAnalystReadOnly
+              ? 'BankPilot Analysts can inspect and simulate saved scenarios for assigned SMEs, while scenario creation and deletion are restricted to assigned SME Owners.'
+              : 'Demo sessions are read-only and cannot create or delete scenarios.'}
+          </Text>
+        </GlassCard>
+      )}
+
       {/* Segmented Toggle: Simulate | Create */}
       <View style={styles.segmentedWrap}>
         <Pressable
@@ -570,26 +585,28 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
           </Text>
         </Pressable>
 
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: workflowTab === 'create' }}
-          onPress={() => selectWorkflowTab('create')}
-          style={[styles.segmentedBtn, workflowTab === 'create' && styles.segmentedBtnActive]}
-        >
-          <Ionicons
-            name="add-circle-outline"
-            size={15}
-            color={workflowTab === 'create' ? COLORS.cobalt : COLORS.textMuted}
-          />
-          <Text
-            style={[
-              styles.segmentedText,
-              workflowTab === 'create' && styles.segmentedTextActive,
-            ]}
+        {canMutateScenarios && (
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: workflowTab === 'create' }}
+            onPress={() => selectWorkflowTab('create')}
+            style={[styles.segmentedBtn, workflowTab === 'create' && styles.segmentedBtnActive]}
           >
-            Create
-          </Text>
-        </Pressable>
+            <Ionicons
+              name="add-circle-outline"
+              size={15}
+              color={workflowTab === 'create' ? COLORS.cobalt : COLORS.textMuted}
+            />
+            <Text
+              style={[
+                styles.segmentedText,
+                workflowTab === 'create' && styles.segmentedTextActive,
+              ]}
+            >
+              Create
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       {workflowTab === 'simulate' && (
@@ -661,16 +678,20 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                 <Ionicons name="git-branch-outline" size={26} color={COLORS.textMuted} />
                 <Text style={styles.emptyTitle}>No saved scenarios yet</Text>
                 <Text style={styles.emptyText}>
-                  Create a LATE_PAYMENT, NEW_CONTRACT, or BASELINE scenario to compare liquidity.
+                  {canMutateScenarios
+                    ? 'Create a LATE_PAYMENT, NEW_CONTRACT, or BASELINE scenario to compare liquidity.'
+                    : 'No scenarios have been created by the SME Owner yet.'}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => selectWorkflowTab('create')}
-                  style={styles.primaryBtn}
-                >
-                  <Ionicons name="add" size={16} color={COLORS.white} />
-                  <Text style={styles.primaryBtnText}>Create Scenario</Text>
-                </Pressable>
+                {canMutateScenarios && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => selectWorkflowTab('create')}
+                    style={styles.primaryBtn}
+                  >
+                    <Ionicons name="add" size={16} color={COLORS.white} />
+                    <Text style={styles.primaryBtnText}>Create Scenario</Text>
+                  </Pressable>
+                )}
               </View>
             ) : (
               <View style={styles.listStack}>
@@ -736,7 +757,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                           </Text>
                         </Pressable>
 
-                        {isConfirmingDelete ? (
+                        {canMutateScenarios && (isConfirmingDelete ? (
                           <View style={styles.confirmRow}>
                             <Pressable
                               accessibilityRole="button"
@@ -770,7 +791,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
                             <Ionicons name="trash-outline" size={14} color={COLORS.danger} />
                             <Text style={styles.dangerOutlineText}>Delete</Text>
                           </Pressable>
-                        )}
+                        ))}
                       </View>
                     </GlassCard>
                   );
@@ -1028,7 +1049,7 @@ export function ScenariosScreen({ sme, params, onOpenOpeningSheet }) {
         </View>
       )}
 
-      {workflowTab === 'create' && (
+      {canMutateScenarios && workflowTab === 'create' && (
         <View style={styles.stack}>
           <GlassCard>
             <Text style={styles.cardTitle}>Create Scenario</Text>

@@ -4,13 +4,20 @@
 
 | Table | Stored information | Relationships |
 | --- | --- | --- |
-| `smes` | Generated ID, name that is not empty/all spaces, one supported reporting currency, creation instant | Parent of all company records |
-| `invoices` | SME/currency, scoped reference, receivable/payable direction, positive face amount, issue/due dates, recorded payment status | Belongs to one SME; may have multiple linked cash transactions |
-| `financial_transactions` | SME/currency, actual booked date, direction, transaction type, positive amount, optional description and invoice | Belongs to one SME; optional link to an invoice of the same SME/currency/direction |
+| `smes` | Generated ID, non-blank name, one supported reporting currency, immutable `is_synthetic` marker, `archived_at`, persisted `opening_cash_date`/`opening_cash_amount`/`opening_cash_updated_at`, creation instant | Parent of all company records |
+| `sme_opening_balance_audit` | Immutable log of opening balance configurations and revisions (`previous_date`/`amount`, `new_date`/`amount`, `changed_by_user_id`, `note`, `created_at`) | Belongs to one `smes` row; `changed_by_user_id` references `app_users(id)` |
+| `invoices` | SME/currency, scoped reference, receivable/payable direction, optional `counterparty`, `subtotal`, `tax_amount` (`DEFAULT 0.00`), positive face `amount` (`subtotal + tax_amount = amount`), issue/due dates, `payment_status`, `notes`, `cancelled_at`, `updated_at` | Belongs to one SME; may have multiple linked cash transactions |
+| `financial_transactions` | SME/currency, actual booked date, direction, transaction type, positive amount, optional description and invoice, `voided_at`, `void_reason`, optional `idempotency_key` | Belongs to one SME; optional link to an invoice of the same SME/currency/direction |
 | `scenarios` | SME, name, kind, creation instant | Belongs to one SME; parent of typed inputs |
 | `scenario_inputs` | Scenario/SME/currency/kind plus a delayed-invoice reference and delay, or a proposed contract receipt and expected date | Matches scenario SME/kind and SME currency; optional invoice must match SME/currency |
+| `app_users` | Normalized unique email, full name, BCrypt password hash, role (`SME_OWNER` \| `BANK_ANALYST`), creation instant | User accounts; linked to SMEs via `user_smes` |
+| `auth_sessions` | 64-char SHA-256 `token_hash`, `user_id` FK (`ON DELETE CASCADE`), `expires_at`, creation instant | Active opaque Bearer sessions (no plaintext tokens stored) |
+| `user_smes` | `user_id` FK (`ON DELETE CASCADE`), `sme_id` FK (`ON DELETE CASCADE`), `relationship_role` (`OWNER` \| `ASSIGNED_ANALYST`), `UNIQUE (user_id, sme_id)` | Explicit multi-tenant SME ownership and analyst assignments |
 
-All IDs use `BIGINT GENERATED ALWAYS AS IDENTITY`. Foreign keys restrict deletion by default; no automatic cascading deletion of financial records. Names are not unique company identifiers; authentication, legal registration numbers, and tenant authorization are future work. Ownership constraints preserve relationships; they are not user-access authorization or row-level security.
+All IDs use `BIGINT GENERATED ALWAYS AS IDENTITY`. Financial and scenario foreign keys restrict deletion by default; authentication sessions and `user_smes` assignments cascade on user/SME deletion. Names are not unique company identifiers; application-layer tenant authorization is enforced via `user_smes` and `SmeAuthorizationService` (see [security-architecture.md](security-architecture.md)).
+
+- Migration `V5__immutable_synthetic_sme_marker.sql` adds immutable `smes.is_synthetic BOOLEAN NOT NULL DEFAULT FALSE` (backfilled `TRUE` only for pre-existing `SYNTHETIC FS1-%` fixtures and guarded against updates by trigger `smes_immutable_is_synthetic_trg`).
+- Migration `V6__phase2_financial_management.sql` adds soft archiving (`smes.archived_at`) and persisted audited opening cash (`smes.opening_cash_*` + `sme_opening_balance_audit`), extended invoice metadata (`counterparty`, `subtotal`, `tax_amount`, `notes`, `cancelled_at`, `updated_at`), non-destructive transaction voiding (`voided_at`, `void_reason`, `updated_at`), and per-SME payment/transaction deduplication (`idempotency_key` + partial unique index `transactions_sme_idempotency_uidx`).
 
 ## Currency and money
 
@@ -31,7 +38,7 @@ Financial dates use `DATE` / `LocalDate`, without a timezone: `booked_date`, inv
 
 `created_at` uses `TIMESTAMPTZ`, defaults to the insertion instant, and is read as an offset-aware value. Both databases default to UTC. Calendar dates must not be shifted by UTC conversion.
 
-Payment status is one of `UNPAID`, `PARTIALLY_PAID`, `PAID`, `CANCELLED`. It remains explicitly recorded; no trigger or Java code updates it from transactions. The financial engine derives a separate effective status and flags mismatches in read results; see [financial-engine.md](financial-engine.md). Overdue depends on an as-of date and is not a stored status. Several transactions may reference one invoice; the database does not calculate remaining balances, enforce a payment total, or prohibit links based on invoice status. A transaction can reference at most one invoice; multi-invoice allocation is deferred.
+Payment status is one of `UNPAID`, `PARTIALLY_PAID`, `PAID`, `CANCELLED`. In Phase 2, `InvoiceManagementService` and `TransactionManagementService` update `invoices.payment_status` transactionally whenever linked payments are recorded (using row-level `SELECT ... FOR UPDATE` locking on the target invoice to prevent concurrent overpayment) or voided, while `FinancialCalculator` still derives effective status independently as of an explicit cutoff date. Overdue depends on an explicit as-of date and is never stored. Several non-voided transactions may reference one invoice (`voided_at IS NULL`); cancelled invoices cannot be mutated (`409`), and cancellation is rejected (`409`) while active linked payments exist (void payments first). A transaction can reference at most one invoice.
 
 ## Scenario assumptions
 

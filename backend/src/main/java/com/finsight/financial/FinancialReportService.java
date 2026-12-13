@@ -45,4 +45,48 @@ public class FinancialReportService {
         String currency = repository.currency(smeId);
         return calculator.invoiceSummary(smeId, currency, asOfDate, repository.invoices(smeId, asOfDate), repository.invoicePayments(smeId, asOfDate));
     }
+
+    public AgingReport agingReport(long smeId, LocalDate asOfDate) {
+        if (smeId <= 0 || asOfDate == null) throw new IllegalArgumentException("Positive SME ID and explicit as-of date required");
+        String currency = repository.currency(smeId);
+        return calculator.agingReport(smeId, currency, asOfDate, repository.invoices(smeId, asOfDate), repository.invoicePayments(smeId, asOfDate));
+    }
+
+    public SummarySnapshot summarySnapshot(long smeId, OpeningCash optionalOpening, LocalDate asOfDate) {
+        if (smeId <= 0 || asOfDate == null) {
+            throw new IllegalArgumentException("Positive SME ID and explicit as-of date required");
+        }
+        String currency = repository.currency(smeId);
+        CashFlowReport cashFlow = null;
+        if (optionalOpening != null) {
+            Money.exact(optionalOpening.amount());
+            Money.currency(optionalOpening.currency());
+            if (!currency.equals(optionalOpening.currency())) {
+                throw new IllegalArgumentException("Opening cash currency does not match SME");
+            }
+            long days = ChronoUnit.DAYS.between(optionalOpening.date(), asOfDate) + 1;
+            if (days < 1 || days > maxDays) {
+                throw new IllegalArgumentException("Invalid or oversized date range");
+            }
+            cashFlow = calculator.cashFlow(
+                smeId,
+                optionalOpening,
+                asOfDate,
+                repository.movements(smeId, optionalOpening.date(), asOfDate),
+                threshold,
+                maxDays
+            );
+        }
+        AgingReport aging = calculator.agingReport(
+            smeId,
+            currency,
+            asOfDate,
+            repository.invoices(smeId, asOfDate),
+            repository.invoicePayments(smeId, asOfDate)
+        );
+        long activeTransactions = repository.countActiveTransactionsUpTo(smeId, asOfDate);
+        return new SummarySnapshot(cashFlow, aging, activeTransactions);
+    }
+
+    public record SummarySnapshot(CashFlowReport cashFlow, AgingReport aging, long activeTransactionCount) { }
 }

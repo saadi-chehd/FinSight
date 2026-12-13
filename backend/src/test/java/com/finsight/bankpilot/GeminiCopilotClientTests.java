@@ -78,6 +78,7 @@ class GeminiCopilotClientTests {
             .andExpect(jsonPath("$.contents[2].role").value("user"))
             .andExpect(jsonPath("$.contents[2].parts[0].text").value("Follow-up"))
             .andExpect(jsonPath("$.generationConfig.temperature").value(0.2))
+            .andExpect(jsonPath("$.generationConfig.maxOutputTokens").value(1024))
             .andExpect(jsonPath("$.generationConfig.responseMimeType").value("application/json"))
             .andRespond(withSuccess(geminiResponse, MediaType.APPLICATION_JSON));
 
@@ -123,5 +124,25 @@ class GeminiCopilotClientTests {
             .andRespond(withException(new IOException("Connection reset")));
         assertTrue(client.generateAdvisory("System", List.of(new ChatMessage("user", "Hi"))).isEmpty());
         server.verify();
+    }
+
+    @Test
+    void rejectsCleartextNonLoopbackUrlAndInvalidOutputTokenCap() {
+        assertThrows(IllegalArgumentException.class, () -> new GeminiCopilotClient(
+            "key",
+            "gemini-2.5-flash",
+            "http://example.com",
+            3000,
+            15000,
+            1024,
+            JsonMapper.builder().build()
+        ));
+        assertThrows(IllegalArgumentException.class, () -> new GeminiCopilotClient(
+            builder,
+            JsonMapper.builder().build(),
+            "key",
+            "gemini-2.5-flash",
+            0
+        ));
     }
 }

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  Building2,
   Check,
   Landmark,
   TrendingUp,
@@ -14,6 +13,7 @@ import {
 } from '../api/finsightApi';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const utf8ByteLength = (str) => new TextEncoder().encode(str).length;
 
 const TRUST_HIGHLIGHTS = [
   'Exact BigDecimal roll-forward',
@@ -22,14 +22,13 @@ const TRUST_HIGHLIGHTS = [
 ];
 
 /**
- * Split-screen sign-in, registration, and one-click demo access view.
+ * Split-screen sign-in, SME Owner registration, and optional demo access view.
  */
-export function AuthPage({ initialMode = 'login', onBack, onAuthSuccess }) {
+export function AuthPage({ initialMode = 'login', sessionNotice = null, onBack, onAuthSuccess }) {
   const [mode, setMode] = useState(initialMode === 'register' ? 'register' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState('SME_OWNER');
 
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState(null);
@@ -59,12 +58,20 @@ export function AuthPage({ initialMode = 'login', onBack, onAuthSuccess }) {
 
     if (!password) {
       errors.password = 'Password is required.';
-    } else if (password.length < 8) {
-      errors.password = 'Password must be at least 8 characters.';
+    } else if (mode === 'register') {
+      const bytes = utf8ByteLength(password);
+      if (bytes < 8 || bytes > 72) {
+        errors.password = 'Password must be between 8 and 72 bytes.';
+      }
     }
 
-    if (mode === 'register' && !fullName.trim()) {
-      errors.fullName = 'Full name is required.';
+    if (mode === 'register') {
+      const trimmedName = fullName.trim();
+      if (!trimmedName) {
+        errors.fullName = 'Full name is required.';
+      } else if (trimmedName.length > 200) {
+        errors.fullName = 'Full name must be at most 200 characters.';
+      }
     }
 
     return errors;
@@ -88,7 +95,7 @@ export function AuthPage({ initialMode = 'login', onBack, onAuthSuccess }) {
               email: email.trim(),
               fullName: fullName.trim(),
               password,
-              role,
+              role: 'SME_OWNER',
             })
           : await loginUser({
               email: email.trim(),
@@ -173,10 +180,19 @@ export function AuthPage({ initialMode = 'login', onBack, onAuthSuccess }) {
               </h1>
               <p className="auth-subtitle">
                 {mode === 'login'
-                  ? 'Access deterministic cash-flow analytics and governed SME dossiers.'
-                  : 'Register as an SME Owner or BankPilot Analyst to begin.'}
+                  ? 'Access deterministic cash-flow analytics and authorized SME workspaces.'
+                  : 'Create an SME Owner account. BankPilot Analyst accounts are provisioned by an administrator.'}
               </p>
             </div>
+
+            {sessionNotice && (
+              <div className="banner banner-warning" role="status" style={{ marginBottom: 14 }}>
+                <div className="banner-content">
+                  <p className="banner-title">Session Expired</p>
+                  <p className="banner-text">{sessionNotice}</p>
+                </div>
+              </div>
+            )}
 
             <div className="auth-mode-toggle" role="tablist" aria-label="Authentication Mode">
               <button
@@ -277,30 +293,17 @@ export function AuthPage({ initialMode = 'login', onBack, onAuthSuccess }) {
               {mode === 'register' && (
                 <div className="field">
                   <span className="field-label" id="auth-role-label">
-                    Workspace Role
+                    Account Role
                   </span>
-                  <div className="auth-role-grid" role="radiogroup" aria-labelledby="auth-role-label">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={role === 'SME_OWNER'}
-                      className={`auth-role-option ${role === 'SME_OWNER' ? 'selected' : ''}`}
-                      onClick={() => setRole('SME_OWNER')}
-                    >
+                  <div className="auth-role-grid" aria-labelledby="auth-role-label" style={{ gridTemplateColumns: '1fr' }}>
+                    <div className="auth-role-option selected" aria-label="SME Owner role">
                       <TrendingUp size={14} aria-hidden="true" />
-                      SME Owner
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={role === 'BANK_ANALYST'}
-                      className={`auth-role-option bankpilot ${role === 'BANK_ANALYST' ? 'selected' : ''}`}
-                      onClick={() => setRole('BANK_ANALYST')}
-                    >
-                      <Building2 size={14} aria-hidden="true" />
-                      BankPilot Analyst
-                    </button>
+                      SME Owner (Standard Registration)
+                    </div>
                   </div>
+                  <span className="field-hint">
+                    BankPilot Analyst access and SME assignments are provisioned administratively.
+                  </span>
                 </div>
               )}
 

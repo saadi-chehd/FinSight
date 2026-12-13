@@ -11,3 +11,16 @@ COMMENT ON TABLE app_users IS 'Registered platform accounts with role-scoped acc
 COMMENT ON TABLE auth_sessions IS 'Active opaque bearer-token sessions stored as SHA-256 hex hashes with expiration.';
 COMMENT ON COLUMN app_users.password_hash IS 'BCrypt password hash; plaintext passwords are never stored.';
 COMMENT ON COLUMN auth_sessions.token_hash IS 'Lowercase 64-character SHA-256 hex digest of the bearer session token.';
+COMMENT ON TABLE user_smes IS 'Explicit multi-tenant access assignments linking app_users to authorized SMEs.';
+COMMENT ON COLUMN user_smes.relationship_role IS 'Authorized tenant relationship: OWNER (SME_OWNER) or ASSIGNED_ANALYST (BANK_ANALYST).';
+COMMENT ON COLUMN smes.is_synthetic IS 'Immutable marker set TRUE only for synthetic FS1 demo SMEs and FALSE for real customer SMEs.';
+COMMENT ON COLUMN smes.archived_at IS 'Non-destructive archive timestamp for closed/inactive SMEs; null when active.';
+COMMENT ON COLUMN smes.opening_cash_date IS 'Latest persisted opening balance reference date when configured for real SMEs.';
+COMMENT ON COLUMN smes.opening_cash_amount IS 'Latest persisted opening cash balance in SME reporting currency, NUMERIC(19,2).';
+COMMENT ON TABLE sme_opening_balance_audit IS 'Immutable audit log of opening cash balance configurations and revisions.';
+COMMENT ON COLUMN invoices.counterparty IS 'Customer (INFLOW) or supplier (OUTFLOW) name associated with the invoice.';
+COMMENT ON COLUMN invoices.subtotal IS 'Optional pre-tax subtotal in invoice currency; when present, subtotal + tax_amount = amount.';
+COMMENT ON COLUMN invoices.tax_amount IS 'Non-negative tax component in invoice currency (defaults to 0.00).';
+COMMENT ON COLUMN invoices.cancelled_at IS 'Timestamp when an unpaid invoice was non-destructively cancelled.';
+COMMENT ON COLUMN financial_transactions.voided_at IS 'Non-destructive void timestamp; voided rows remain for audit and are excluded from active cash-flow totals.';
+COMMENT ON COLUMN financial_transactions.idempotency_key IS 'Optional per-SME client idempotency key preventing duplicate transaction/payment recording.';

@@ -22,6 +22,7 @@ import {
   logoutUser,
   setAuthToken,
   setOnUnauthorized,
+  updateOpeningBalance,
 } from './src/api/mobileApi';
 import {
   formatMoneyDisplay,
@@ -29,10 +30,12 @@ import {
   isSyntheticSme,
   validateOpeningParams,
 } from './src/utils/money';
+import { isDemoUser } from './src/utils/forecastLimits';
 import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from './src/theme';
 import Badge from './src/components/Badge';
 import GlassCard from './src/components/GlassCard';
 import OpeningCashSheet from './src/components/OpeningCashSheet';
+import CreateSmeModal from './src/components/CreateSmeModal';
 import WelcomeScreen from './src/screens/WelcomeScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import OverviewScreen from './src/screens/OverviewScreen';
@@ -56,6 +59,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [unauthView, setUnauthView] = useState('welcome'); // 'welcome' | 'auth'
   const [authMode, setAuthMode] = useState('signin'); // 'signin' | 'register'
+  const [sessionNotice, setSessionNotice] = useState(null);
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState(null);
 
@@ -68,13 +72,17 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('Overview');
   const [openingSheetVisible, setOpeningSheetVisible] = useState(false);
   const [smePickerVisible, setSmePickerVisible] = useState(false);
+  const [createSmeVisible, setCreateSmeVisible] = useState(false);
+  const [dataRefreshKey, setDataRefreshKey] = useState(0);
 
-  const resetSessionState = useCallback(() => {
+  const resetSessionState = useCallback((notice = null) => {
     setUser(null);
     setSmes([]);
     setSmesError(null);
     setSelectedSmeId(null);
     setParamsBySme({});
+    setActiveTab('Overview');
+    setSessionNotice(notice);
     setOpeningSheetVisible(false);
     setSmePickerVisible(false);
   }, []);
@@ -100,8 +108,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    setOnUnauthorized(() => {
-      resetSessionState();
+    setOnUnauthorized((reason) => {
+      resetSessionState(
+        reason === 'session_expired' ? 'Your session has expired. Please sign in again.' : null,
+      );
       setAuthMode('signin');
       setUnauthView('auth');
     });
@@ -149,6 +159,7 @@ export default function App() {
       const profile = authResponse?.user || authResponse;
       if (!profile) return;
       setDemoError(null);
+      setSessionNotice(null);
       setUser(profile);
       setActiveTab(defaultTabForRole(profile.role));
       await loadSmes();
@@ -201,13 +212,23 @@ export default function App() {
   }, [paramsBySme, selectedSme]);
 
   const handleApplyOpeningParams = useCallback(
-    (normalized) => {
+    async (normalized, { persistOpening = false } = {}) => {
       if (!selectedSme) return;
+      if (persistOpening && !isSyntheticSme(selectedSme)) {
+        const updated = await updateOpeningBalance(selectedSme.id, {
+          openingDate: normalized.openingDate,
+          openingAmount: normalized.openingAmount,
+          currency: selectedSme.currency,
+          note: 'Updated from mobile opening cash sheet',
+        });
+        setSmes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      }
       setParamsBySme((prev) => ({
         ...prev,
         [selectedSme.id]: normalized,
       }));
       setOpeningSheetVisible(false);
+      setDataRefreshKey((k) => k + 1);
     },
     [selectedSme],
   );
@@ -240,10 +261,21 @@ export default function App() {
     }
   }, [selectedSme, fs1Preset]);
 
-  const isFinSightTab = activeTab === 'Overview' || activeTab === 'Invoices' || activeTab === 'Scenarios';
+  const isBankAnalyst = user?.role === 'BANK_ANALYST';
+  const isRealOwner = user?.role === 'SME_OWNER' && !isDemoUser(user);
+  const canWriteSme = Boolean(
+    isRealOwner && selectedSme && !isSyntheticSme(selectedSme) && !selectedSme.archivedAt,
+  );
+  const visibleTabs = useMemo(
+    () => (isBankAnalyst ? TABS : TABS.filter((tab) => tab.id !== 'BankPilot')),
+    [isBankAnalyst],
+  );
+  const effectiveTab = activeTab === 'BankPilot' && !isBankAnalyst ? 'Overview' : activeTab;
+  const isFinSightTab =
+    effectiveTab === 'Overview' || effectiveTab === 'Invoices' || effectiveTab === 'Scenarios';
   const syntheticSelected = isSyntheticSme(selectedSme);
-  const roleLabel = user?.role === 'BANK_ANALYST' ? 'BankPilot Analyst' : 'SME Owner';
-  const roleTone = user?.role === 'BANK_ANALYST' ? 'emerald' : 'cobalt';
+  const roleLabel = isBankAnalyst ? 'BankPilot Analyst' : 'SME Owner';
+  const roleTone = isBankAnalyst ? 'emerald' : 'cobalt';
 
   const renderContent = () => {
     if (bootstrapping) {
@@ -260,9 +292,11 @@ export default function App() {
         return (
           <AuthScreen
             initialMode={authMode}
+            sessionNotice={sessionNotice}
             onAuthenticated={handleAuthenticated}
             onBack={() => {
               setDemoError(null);
+              setSessionNotice(null);
               setUnauthView('welcome');
             }}
           />
@@ -273,11 +307,13 @@ export default function App() {
         <WelcomeScreen
           onSignIn={() => {
             setDemoError(null);
+            setSessionNotice(null);
             setAuthMode('signin');
             setUnauthView('auth');
           }}
           onCreateAccount={() => {
             setDemoError(null);
+            setSessionNotice(null);
             setAuthMode('register');
             setUnauthView('auth');
           }}
@@ -305,10 +341,14 @@ export default function App() {
                     ? selectedSme.name
                     : smesLoading
                       ? 'Loading SMEs…'
-                      : 'Select SME'}
+                      : 'No SMEs assigned'}
                 </Text>
                 <Text style={styles.smePillMeta}>
-                  {selectedSme ? `${selectedSme.currency} · Tap to switch` : 'No SME selected'}
+                  {selectedSme
+                    ? `${selectedSme.currency} · Tap to switch`
+                    : smesLoading
+                      ? 'Checking authorized access…'
+                      : 'Ask an admin to assign SME access'}
                 </Text>
               </View>
               <Ionicons name="chevron-down" size={16} color={COLORS.textMuted} />
@@ -391,27 +431,36 @@ export default function App() {
 
         {/* Active Screen */}
         <View style={styles.screenArea}>
-          {activeTab === 'Overview' && (
+          {effectiveTab === 'Overview' && (
             <OverviewScreen
+              key={`ov-${selectedSme?.id || 'none'}-${dataRefreshKey}`}
               user={user}
               sme={selectedSme}
               params={committedParams}
+              canCreateSme={isRealOwner}
+              onOpenCreateSme={() => setCreateSmeVisible(true)}
               onOpenOpeningSheet={() => setOpeningSheetVisible(true)}
               onApplyFs1Preset={fs1Preset ? handleApplyFs1Preset : null}
               fs1Preset={fs1Preset}
             />
           )}
-          {activeTab === 'Invoices' && (
-            <InvoicesScreen sme={selectedSme} params={committedParams} />
+          {effectiveTab === 'Invoices' && (
+            <InvoicesScreen
+              sme={selectedSme}
+              params={committedParams}
+              canWrite={canWriteSme}
+              onDataChanged={() => setDataRefreshKey((k) => k + 1)}
+            />
           )}
-          {activeTab === 'Scenarios' && (
+          {effectiveTab === 'Scenarios' && (
             <ScenariosScreen
+              user={user}
               sme={selectedSme}
               params={committedParams}
               onOpenOpeningSheet={() => setOpeningSheetVisible(true)}
             />
           )}
-          {activeTab === 'BankPilot' && (
+          {effectiveTab === 'BankPilot' && isBankAnalyst && (
             <BankPilotScreen
               smes={smes}
               smesLoading={smesLoading}
@@ -421,10 +470,10 @@ export default function App() {
           )}
         </View>
 
-        {/* Crisp White Bottom 4-Tab Bar */}
+        {/* Crisp White Bottom Role-Scoped Tab Bar */}
         <View style={styles.tabBar}>
-          {TABS.map((tab) => {
-            const active = activeTab === tab.id;
+          {visibleTabs.map((tab) => {
+            const active = effectiveTab === tab.id;
             const isBankPilot = tab.id === 'BankPilot';
             const activeColor = isBankPilot ? COLORS.emerald : COLORS.cobalt;
             const activeBg = isBankPilot ? COLORS.emeraldSoft : COLORS.cobaltSoft;
@@ -462,10 +511,23 @@ export default function App() {
         <OpeningCashSheet
           visible={openingSheetVisible}
           sme={selectedSme}
+          canPersist={canWriteSme}
           initialParams={committedParams}
           onApply={handleApplyOpeningParams}
           onClear={handleClearOpeningParams}
           onClose={() => setOpeningSheetVisible(false)}
+        />
+
+        {/* Create SME Modal */}
+        <CreateSmeModal
+          visible={createSmeVisible}
+          onClose={() => setCreateSmeVisible(false)}
+          onCreated={(created) => {
+            setSmes((prev) => [...prev, created]);
+            setSelectedSmeId(created.id);
+            setCreateSmeVisible(false);
+            setDataRefreshKey((k) => k + 1);
+          }}
         />
 
         {/* SME Picker Modal */}
@@ -483,13 +545,29 @@ export default function App() {
             <View style={styles.pickerCard}>
               <View style={styles.pickerHeader}>
                 <Text style={TYPOGRAPHY.h2}>Select SME</Text>
-                <TouchableOpacity
-                  style={styles.iconBtn}
-                  onPress={() => setSmePickerVisible(false)}
-                  accessibilityRole="button"
-                >
-                  <Ionicons name="close" size={20} color={COLORS.textSecondary} />
-                </TouchableOpacity>
+                <View style={styles.topActions}>
+                  {isRealOwner && (
+                    <TouchableOpacity
+                      style={[styles.iconBtn, { width: 'auto', paddingHorizontal: 12 }]}
+                      onPress={() => {
+                        setSmePickerVisible(false);
+                        setCreateSmeVisible(true);
+                      }}
+                      accessibilityRole="button"
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.cobalt }}>
+                        + New SME
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={styles.iconBtn}
+                    onPress={() => setSmePickerVisible(false)}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {smesError ? (

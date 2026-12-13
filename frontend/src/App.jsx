@@ -11,7 +11,9 @@ import {
   LogOut,
   Menu,
   Pencil,
+  Plus,
   RefreshCw,
+  Settings,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -25,16 +27,18 @@ import {
   logoutUser,
   setAuthToken,
   setOnUnauthorized,
+  updateOpeningBalance,
 } from './api/finsightApi';
 import { ApiErrorAlert, Badge, EmptyState, SyntheticProvenanceBanner } from './components/Common';
 import { CashFlowForecastView } from './components/CashFlowForecastView';
 import { InvoicesLedgerView } from './components/InvoicesLedgerView';
 import { ScenarioSimulatorView } from './components/ScenarioSimulatorView';
 import { BankPilotView } from './components/BankPilotView';
+import { SmeManagementModal } from './components/SmeManagementModal';
 import { WelcomePage } from './components/WelcomePage';
 import { AuthPage } from './components/AuthPage';
-import { getFs1PresetForSme, SUPPORTED_CURRENCIES, validateOpeningParams } from './utils/money';
-import { canViewTechnicalDiagnostics } from './utils/forecastLimits';
+import { getFs1PresetForSme, isSyntheticSme, SUPPORTED_CURRENCIES, validateOpeningParams } from './utils/money';
+import { canViewTechnicalDiagnostics, isDemoUser } from './utils/forecastLimits';
 
 const EMPTY_DRAFT = (currency = 'USD') => ({
   openingDate: '',
@@ -61,6 +65,7 @@ export function App() {
 
   const [workspace, setWorkspace] = useState('finsight');
   const [activeTab, setActiveTab] = useState('cashflow');
+  const [sessionNotice, setSessionNotice] = useState(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
 
@@ -79,25 +84,38 @@ export function App() {
   const [committedBySme, setCommittedBySme] = useState({});
   const [editingOpeningBySme, setEditingOpeningBySme] = useState({});
   const [validationErrors, setValidationErrors] = useState({});
+  const [smeModal, setSmeModal] = useState({ open: false, mode: 'create' });
+  const [savingOpening, setSavingOpening] = useState(false);
+  const [openingSaveError, setOpeningSaveError] = useState(null);
+  const [dataRefreshKey, setDataRefreshKey] = useState(0);
 
-  const resetSessionState = useCallback(() => {
+  const resetSessionState = useCallback((notice = null) => {
     setCurrentUser(null);
     setAuthStatus('unauthenticated');
-    setUnauthView('welcome');
+    setWorkspace('finsight');
+    setActiveTab('cashflow');
+    setAuthInitialMode('login');
+    setUnauthView(notice ? 'auth' : 'welcome');
+    setSessionNotice(notice);
     setSmes([]);
     setSelectedSmeId('');
     setDraftsBySme({});
     setCommittedBySme({});
     setEditingOpeningBySme({});
     setValidationErrors({});
+    setSmeModal({ open: false, mode: 'create' });
+    setSavingOpening(false);
+    setOpeningSaveError(null);
     setSmesError(null);
     setMobileNavOpen(false);
     setHealthOpen(false);
   }, []);
 
   useEffect(() => {
-    setOnUnauthorized(() => {
-      resetSessionState();
+    setOnUnauthorized((reason) => {
+      resetSessionState(
+        reason === 'session_expired' ? 'Your session has expired. Please sign in again.' : null,
+      );
     });
     return () => setOnUnauthorized(null);
   }, [resetSessionState]);
@@ -159,6 +177,20 @@ export function App() {
         setSelectedSmeId((prev) =>
           prev && list.some((s) => String(s.id) === String(prev)) ? prev : String(list[0].id),
         );
+        setDraftsBySme((prev) => {
+          const next = { ...prev };
+          for (const s of list) {
+            if (!next[s.id] && s.openingCashDate && s.openingCashAmount) {
+              next[s.id] = {
+                openingDate: s.openingCashDate,
+                openingAmount: s.openingCashAmount,
+                currency: s.currency || 'USD',
+                endDate: '',
+              };
+            }
+          }
+          return next;
+        });
       }
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -187,6 +219,7 @@ export function App() {
     if (token) {
       setAuthToken(token);
     }
+    setSessionNotice(null);
     setCurrentUser(user);
     setWorkspace(user?.role === 'BANK_ANALYST' ? 'bankpilot' : 'finsight');
     setActiveTab('cashflow');
@@ -253,6 +286,7 @@ export function App() {
   const handleApplyOpening = (e) => {
     e.preventDefault();
     if (!selectedSme) return;
+    setOpeningSaveError(null);
     const candidate = {
       ...currentDraft,
       currency: selectedSme.currency,
@@ -272,6 +306,39 @@ export function App() {
       [selectedSme.id]: check.normalized,
     }));
     setEditingForSelectedSme(false);
+  };
+
+  const handleSaveAndApplyOpening = async () => {
+    if (!selectedSme) return;
+    setOpeningSaveError(null);
+    const candidate = {
+      ...currentDraft,
+      currency: selectedSme.currency,
+    };
+    const check = validateOpeningParams(candidate);
+    if (!check.valid) {
+      setValidationErrors(check.errors);
+      return;
+    }
+    setValidationErrors({});
+    setSavingOpening(true);
+    try {
+      const updated = await updateOpeningBalance(selectedSme.id, {
+        openingDate: check.normalized.openingDate,
+        openingAmount: check.normalized.openingAmount,
+        currency: selectedSme.currency,
+        note: 'Updated from opening cash workspace',
+      });
+      setSmes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setDraftsBySme((prev) => ({ ...prev, [selectedSme.id]: check.normalized }));
+      setCommittedBySme((prev) => ({ ...prev, [selectedSme.id]: check.normalized }));
+      setEditingForSelectedSme(false);
+      setDataRefreshKey((k) => k + 1);
+    } catch (err) {
+      setOpeningSaveError(err);
+    } finally {
+      setSavingOpening(false);
+    }
   };
 
   const handleApplyFs1Preset = () => {
@@ -367,7 +434,11 @@ export function App() {
       return (
         <AuthPage
           initialMode={authInitialMode}
-          onBack={() => setUnauthView('welcome')}
+          sessionNotice={sessionNotice}
+          onBack={() => {
+            setSessionNotice(null);
+            setUnauthView('welcome');
+          }}
           onAuthSuccess={handleAuthSuccess}
         />
       );
@@ -375,6 +446,7 @@ export function App() {
     return (
       <WelcomePage
         onOpenAuth={(mode = 'login') => {
+          setSessionNotice(null);
           setAuthInitialMode(mode);
           setUnauthView('auth');
         }}
@@ -383,7 +455,13 @@ export function App() {
     );
   }
 
-  const roleLabel = currentUser?.role === 'BANK_ANALYST' ? 'BankPilot Analyst' : 'SME Owner';
+  const isBankAnalyst = currentUser?.role === 'BANK_ANALYST';
+  const isRealOwner = currentUser?.role === 'SME_OWNER' && !isDemoUser(currentUser);
+  const canWriteSme = Boolean(
+    isRealOwner && selectedSme && !isSyntheticSme(selectedSme) && !selectedSme.archivedAt,
+  );
+  const effectiveWorkspace = workspace === 'bankpilot' && isBankAnalyst ? 'bankpilot' : 'finsight';
+  const roleLabel = isBankAnalyst ? 'BankPilot Analyst' : 'SME Owner';
 
   const overallHealthState =
     health.backend === 'down' || health.database === 'down'
@@ -400,7 +478,7 @@ export function App() {
         : 'Checking System…';
 
   const pageMeta =
-    workspace === 'bankpilot'
+    effectiveWorkspace === 'bankpilot'
       ? {
           title: 'BankPilot Portfolio Review',
           subtitle: 'Human-governed multi-SME liquidity review, audited provenance & exportable briefs',
@@ -423,7 +501,7 @@ export function App() {
             };
 
   return (
-    <div className="app-shell" data-workspace={workspace}>
+    <div className="app-shell" data-workspace={effectiveWorkspace}>
       {mobileNavOpen && (
         <div
           className="sidebar-backdrop no-print"
@@ -474,9 +552,9 @@ export function App() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={workspace === 'finsight' && activeTab === 'cashflow'}
+                aria-selected={effectiveWorkspace === 'finsight' && activeTab === 'cashflow'}
                 aria-label="Cash Flow & Forecast"
-                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'cashflow' ? 'active' : ''}`}
+                className={`sidebar-item ${effectiveWorkspace === 'finsight' && activeTab === 'cashflow' ? 'active' : ''}`}
                 onClick={() => {
                   setWorkspace('finsight');
                   setActiveTab('cashflow');
@@ -490,9 +568,9 @@ export function App() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={workspace === 'finsight' && activeTab === 'invoices'}
+                aria-selected={effectiveWorkspace === 'finsight' && activeTab === 'invoices'}
                 aria-label="Invoices & Ledger"
-                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'invoices' ? 'active' : ''}`}
+                className={`sidebar-item ${effectiveWorkspace === 'finsight' && activeTab === 'invoices' ? 'active' : ''}`}
                 onClick={() => {
                   setWorkspace('finsight');
                   setActiveTab('invoices');
@@ -506,9 +584,9 @@ export function App() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={workspace === 'finsight' && activeTab === 'scenarios'}
+                aria-selected={effectiveWorkspace === 'finsight' && activeTab === 'scenarios'}
                 aria-label="Scenario Simulator"
-                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'scenarios' ? 'active' : ''}`}
+                className={`sidebar-item ${effectiveWorkspace === 'finsight' && activeTab === 'scenarios' ? 'active' : ''}`}
                 onClick={() => {
                   setWorkspace('finsight');
                   setActiveTab('scenarios');
@@ -521,22 +599,24 @@ export function App() {
             </div>
           </div>
 
-          <div className="sidebar-group">
-            <span className="sidebar-section-label">Governance Review</span>
-            <div className="sidebar-nav" role="navigation" aria-label="Governance Workspace">
-              <button
-                type="button"
-                className={`sidebar-item ${workspace === 'bankpilot' ? 'active-bankpilot' : ''}`}
-                onClick={() => {
-                  setWorkspace('bankpilot');
-                  setMobileNavOpen(false);
-                }}
-              >
-                <Building2 size={17} aria-hidden="true" />
-                <span className="sidebar-item-label">BankPilot Review</span>
-              </button>
+          {isBankAnalyst && (
+            <div className="sidebar-group">
+              <span className="sidebar-section-label">Governance Review</span>
+              <div className="sidebar-nav" role="navigation" aria-label="Governance Workspace">
+                <button
+                  type="button"
+                  className={`sidebar-item ${effectiveWorkspace === 'bankpilot' ? 'active-bankpilot' : ''}`}
+                  onClick={() => {
+                    setWorkspace('bankpilot');
+                    setMobileNavOpen(false);
+                  }}
+                >
+                  <Building2 size={17} aria-hidden="true" />
+                  <span className="sidebar-item-label">BankPilot Review</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <div className="sidebar-footer">
@@ -626,8 +706,8 @@ export function App() {
             </div>
 
             <div className="topbar-right">
-              <Badge tone={workspace === 'bankpilot' ? 'teal' : 'indigo'}>
-                {workspace === 'bankpilot' ? 'BankPilot Governance' : 'FinSight SME'}
+              <Badge tone={effectiveWorkspace === 'bankpilot' ? 'teal' : 'indigo'}>
+                {effectiveWorkspace === 'bankpilot' ? 'BankPilot Governance' : 'FinSight SME'}
               </Badge>
             </div>
           </div>
@@ -642,7 +722,7 @@ export function App() {
             />
           )}
 
-          {workspace === 'finsight' ? (
+          {effectiveWorkspace === 'finsight' ? (
             <>
               <section
                 className={`control-card no-print ${!isCompactOpening && !committedParams ? 'control-card-onboarding' : ''}`}
@@ -677,6 +757,28 @@ export function App() {
                           Load FS1 Synthetic Preset ({fs1Preset.key}: {fs1Preset.openingAmount})
                         </button>
                       )}
+                      {isRealOwner && (
+                        <>
+                          {selectedSme && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setSmeModal({ open: true, mode: 'manage' })}
+                            >
+                              <Settings size={13} aria-hidden="true" />
+                              Manage SME
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setSmeModal({ open: true, mode: 'create' })}
+                          >
+                            <Plus size={13} aria-hidden="true" />
+                            New SME
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -697,23 +799,53 @@ export function App() {
                       </div>
                       {!committedParams && (
                         <p className="control-onboarding-sub">
-                          Select an SME and enter an exact 2-decimal opening balance and date range, or load a verified FS1 synthetic preset.
+                          {isRealOwner
+                            ? 'Create or select your SME and enter an exact 2-decimal opening balance and date range.'
+                            : 'Select an SME and enter an exact 2-decimal opening balance and date range, or load a verified FS1 synthetic preset.'}
                         </p>
                       )}
                     </div>
 
-                    {selectedSme && fs1Preset && (
-                      <button
-                        type="button"
-                        className="btn btn-preset btn-sm"
-                        onClick={handleApplyFs1Preset}
-                        title="Populate documented synthetic FS1 opening inputs (FS1-20261018-A: 5000.00, B: 12000.00, C: 8000.00)"
-                      >
-                        <FlaskConical size={14} />
-                        Load FS1 Synthetic Preset ({fs1Preset.key}: {fs1Preset.openingAmount})
-                      </button>
-                    )}
+                    <div className="btn-row">
+                      {selectedSme && fs1Preset && (
+                        <button
+                          type="button"
+                          className="btn btn-preset btn-sm"
+                          onClick={handleApplyFs1Preset}
+                          title="Populate documented synthetic FS1 opening inputs (FS1-20261018-A: 5000.00, B: 12000.00, C: 8000.00)"
+                        >
+                          <FlaskConical size={14} />
+                          Load FS1 Synthetic Preset ({fs1Preset.key}: {fs1Preset.openingAmount})
+                        </button>
+                      )}
+                      {isRealOwner && (
+                        <>
+                          {selectedSme && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setSmeModal({ open: true, mode: 'manage' })}
+                            >
+                              <Settings size={13} aria-hidden="true" />
+                              Manage SME
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => setSmeModal({ open: true, mode: 'create' })}
+                          >
+                            <Plus size={13} aria-hidden="true" />
+                            New SME
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
+                )}
+
+                {openingSaveError && (
+                  <ApiErrorAlert error={openingSaveError} title="Unable to save opening balance" />
                 )}
 
                 <form onSubmit={handleApplyOpening} noValidate hidden={isCompactOpening}>
@@ -788,9 +920,19 @@ export function App() {
                     </div>
 
                     <div className="btn-row">
-                      <button type="submit" className="btn btn-primary" disabled={!selectedSme}>
+                      <button type="submit" className="btn btn-primary" disabled={!selectedSme || savingOpening}>
                         Apply Opening Cash
                       </button>
+                      {canWriteSme && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={savingOpening}
+                          onClick={handleSaveAndApplyOpening}
+                        >
+                          {savingOpening ? 'Saving…' : 'Save Audited Balance'}
+                        </button>
+                      )}
                       {committedParams && (
                         <button type="button" className="btn btn-secondary" onClick={handleClearOpening}>
                           Clear
@@ -801,17 +943,36 @@ export function App() {
                 </form>
               </section>
 
-              <SyntheticProvenanceBanner smeName={selectedSme?.name} />
+              <SyntheticProvenanceBanner sme={selectedSme} />
 
               {!selectedSme && !smesLoading ? (
-                <EmptyState
-                  title="No SME records found"
-                  description="Load SME data into PostgreSQL (for example via the manual FS1 synthetic data CLI) and refresh from the system status panel."
-                />
+                isRealOwner ? (
+                  <EmptyState
+                    icon={Building2}
+                    title="Welcome to your FinSight workspace"
+                    description="Your workspace starts completely empty and isolated from synthetic demo data. Create your business workspace (SME) to enter your opening cash balance, issue invoices, and record payments."
+                    action={
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => setSmeModal({ open: true, mode: 'create' })}
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        Create Your First SME
+                      </button>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    title="No SMEs assigned to your account"
+                    description="Only explicitly authorized SMEs are visible for your account. Ask an administrator to assign SME access via the provisioning CLI."
+                  />
+                )
               ) : (
                 <>
                   {activeTab === 'cashflow' && (
                     <CashFlowForecastView
+                      key={`cf-${selectedSme?.id || 'none'}-${dataRefreshKey}`}
                       sme={selectedSme}
                       params={committedParams}
                       user={currentUser}
@@ -823,12 +984,16 @@ export function App() {
                   {activeTab === 'invoices' && (
                     <InvoicesLedgerView
                       sme={selectedSme}
+                      canWrite={canWriteSme}
                       defaultAsOfDate={committedParams?.endDate || ''}
                       defaultFrom={committedParams?.openingDate || ''}
                       defaultTo={committedParams?.endDate || ''}
+                      onDataChanged={() => setDataRefreshKey((k) => k + 1)}
                     />
                   )}
-                  {activeTab === 'scenarios' && <ScenarioSimulatorView sme={selectedSme} params={committedParams} />}
+                  {activeTab === 'scenarios' && (
+                    <ScenarioSimulatorView sme={selectedSme} params={committedParams} user={currentUser} />
+                  )}
                 </>
               )}
             </>
@@ -837,6 +1002,46 @@ export function App() {
           )}
         </main>
       </div>
+
+      <SmeManagementModal
+        open={smeModal.open}
+        mode={smeModal.mode}
+        sme={selectedSme}
+        onClose={() => setSmeModal((prev) => ({ ...prev, open: false }))}
+        onSaved={(savedSme, meta) => {
+          setSmes((prev) => {
+            const exists = prev.some((s) => s.id === savedSme.id);
+            return exists ? prev.map((s) => (s.id === savedSme.id ? savedSme : s)) : [...prev, savedSme];
+          });
+          if (meta?.mode === 'create') {
+            setSelectedSmeId(String(savedSme.id));
+            setSmeModal({ open: false, mode: 'create' });
+          } else if (meta?.mode === 'update') {
+            setSmeModal({ open: false, mode: 'manage' });
+          }
+          if (savedSme.openingCashDate && savedSme.openingCashAmount) {
+            setDraftsBySme((prev) => ({
+              ...prev,
+              [savedSme.id]: {
+                ...(prev[savedSme.id] || EMPTY_DRAFT(savedSme.currency)),
+                openingDate: savedSme.openingCashDate,
+                openingAmount: savedSme.openingCashAmount,
+                currency: savedSme.currency,
+              },
+            }));
+          }
+          setDataRefreshKey((k) => k + 1);
+        }}
+        onArchived={(archivedSme) => {
+          setSmes((prev) => {
+            const remaining = prev.filter((s) => s.id !== archivedSme.id);
+            setSelectedSmeId(remaining.length > 0 ? String(remaining[0].id) : '');
+            return remaining;
+          });
+          setSmeModal({ open: false, mode: 'create' });
+          setDataRefreshKey((k) => k + 1);
+        }}
+      />
     </div>
   );
 }

@@ -23,6 +23,7 @@ import {
   isValidIsoDate,
   validateMoneyInput,
 } from '../utils/money';
+import { isDemoUser } from '../utils/forecastLimits';
 import {
   ApiErrorAlert,
   Badge,
@@ -73,8 +74,11 @@ function formatScenarioInputsSummary(scenario, currency, invoiceMap) {
   return `${inputs.length} input(s)`;
 }
 
-export function ScenarioSimulatorView({ sme, params }) {
-  const [workflowTab, setWorkflowTab] = useState('create');
+export function ScenarioSimulatorView({ sme, params, user = null }) {
+  const isAnalystReadOnly = user?.role === 'BANK_ANALYST';
+  const isDemoReadOnly = isDemoUser(user);
+  const canMutateScenarios = !isAnalystReadOnly && !isDemoReadOnly;
+  const [workflowTab, setWorkflowTab] = useState(() => (canMutateScenarios ? 'create' : 'simulate'));
   const userPickedWorkflowTabRef = useRef(false);
 
   const [scenarios, setScenarios] = useState([]);
@@ -173,7 +177,7 @@ export function ScenarioSimulatorView({ sme, params }) {
   // Reset per-SME state and load scenarios
   useEffect(() => {
     userPickedWorkflowTabRef.current = false;
-    setWorkflowTab('create');
+    setWorkflowTab(canMutateScenarios ? 'create' : 'simulate');
     setSelectedScenarioId(null);
     setConfirmDeleteId(null);
     setDeleteError(null);
@@ -556,6 +560,17 @@ export function ScenarioSimulatorView({ sme, params }) {
 
   return (
     <div className="section-stack">
+      {!canMutateScenarios && (
+        <DisclaimerBanner
+          title="Read-Only Scenario Access"
+          text={
+            isAnalystReadOnly
+              ? 'BankPilot Analysts can inspect and simulate saved scenarios for assigned SMEs, while scenario creation and deletion are restricted to assigned SME Owners.'
+              : 'Demo sessions are read-only and cannot create or delete scenarios.'
+          }
+        />
+      )}
+
       <div className="segmented-tabs no-print" role="tablist" aria-label="Scenario Workflows">
         <button
           type="button"
@@ -569,20 +584,22 @@ export function ScenarioSimulatorView({ sme, params }) {
           Saved &amp; Simulate
           <span className="segmented-tab-count tabular-nums">{scenarios.length}</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          id="scen-tab-create"
-          aria-selected={workflowTab === 'create'}
-          aria-controls="scen-panel-create"
-          className={`segmented-tab ${workflowTab === 'create' ? 'active' : ''}`}
-          onClick={() => handleSelectWorkflowTab('create')}
-        >
-          Create New Scenario
-        </button>
+        {canMutateScenarios && (
+          <button
+            type="button"
+            role="tab"
+            id="scen-tab-create"
+            aria-selected={workflowTab === 'create'}
+            aria-controls="scen-panel-create"
+            className={`segmented-tab ${workflowTab === 'create' ? 'active' : ''}`}
+            onClick={() => handleSelectWorkflowTab('create')}
+          >
+            Create New Scenario
+          </button>
+        )}
       </div>
 
-      {workflowTab === 'create' && (
+      {canMutateScenarios && workflowTab === 'create' && (
         <div
           id="scen-panel-create"
           role="tabpanel"
@@ -986,16 +1003,22 @@ export function ScenarioSimulatorView({ sme, params }) {
             <EmptyState
               icon={GitBranch}
               title="No saved scenarios yet"
-              description="Create a BASELINE, LATE_PAYMENT, or NEW_CONTRACT scenario to begin comparing outcomes."
+              description={
+                canMutateScenarios
+                  ? 'Create a BASELINE, LATE_PAYMENT, or NEW_CONTRACT scenario to begin comparing outcomes.'
+                  : 'No scenarios have been created by the SME Owner yet.'
+              }
               action={
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => handleSelectWorkflowTab('create')}
-                >
-                  <Plus size={14} />
-                  Create New Scenario
-                </button>
+                canMutateScenarios ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handleSelectWorkflowTab('create')}
+                  >
+                    <Plus size={14} />
+                    Create New Scenario
+                  </button>
+                ) : null
               }
             />
           ) : (
@@ -1059,7 +1082,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                         {isSimulating ? 'Simulating…' : 'Simulate'}
                       </button>
 
-                      {isConfirmingDelete ? (
+                      {canMutateScenarios && (isConfirmingDelete ? (
                         <div className="btn-row">
                           <button
                             type="button"
@@ -1091,7 +1114,7 @@ export function ScenarioSimulatorView({ sme, params }) {
                           <Trash2 size={13} />
                           Delete
                         </button>
-                      )}
+                      ))}
                     </div>
                   </div>
                 );
