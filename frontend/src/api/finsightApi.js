@@ -182,6 +182,9 @@ export function getFriendlyErrorMessage(err) {
     if (err.status === 403) {
       return `Access denied (403): ${err.message}`;
     }
+    if (err.status === 429) {
+      return `Rate limit exceeded (429): ${err.message}`;
+    }
     if (err.status === 409) {
       return `Conflict (409): ${err.message}`;
     }
@@ -196,10 +199,15 @@ export function getFriendlyErrorMessage(err) {
   return err.message || 'Network request failed. Check that the backend and Vite proxy are running.';
 }
 
+export function shouldAttachAuthHeader(path) {
+  const p = String(path ?? '');
+  return p.startsWith('/api/smes') || p === '/api/auth/me' || p === '/api/auth/logout';
+}
+
 async function requestJson(path, { method = 'GET', body, signal } = {}) {
   const headers = { Accept: 'application/json' };
   const token = getAuthToken();
-  if (token) {
+  if (token && shouldAttachAuthHeader(path)) {
     headers.Authorization = `Bearer ${token}`;
   }
   const init = { method, headers, signal };
@@ -243,7 +251,7 @@ async function requestJson(path, { method = 'GET', body, signal } = {}) {
     if ((response.status === 401 || resolvedStatus === 401) && !String(path).startsWith('/api/auth/')) {
       clearAuthToken();
       if (typeof onUnauthorizedHandler === 'function') {
-        onUnauthorizedHandler();
+        onUnauthorizedHandler('session_expired');
       }
     }
     throw new ApiClientError({

@@ -11,3 +11,5 @@ COMMENT ON TABLE app_users IS 'Registered platform accounts with role-scoped acc
 COMMENT ON TABLE auth_sessions IS 'Active opaque bearer-token sessions stored as SHA-256 hex hashes with expiration.';
 COMMENT ON COLUMN app_users.password_hash IS 'BCrypt password hash; plaintext passwords are never stored.';
 COMMENT ON COLUMN auth_sessions.token_hash IS 'Lowercase 64-character SHA-256 hex digest of the bearer session token.';
+COMMENT ON TABLE user_smes IS 'Explicit multi-tenant access assignments linking app_users to authorized SMEs.';
+COMMENT ON COLUMN user_smes.relationship_role IS 'Authorized tenant relationship: OWNER (SME_OWNER) or ASSIGNED_ANALYST (BANK_ANALYST).';

@@ -2,15 +2,18 @@ package com.finsight.scenario;
 
 import com.finsight.FinancialRecordRepository;
 import com.finsight.PostgresTestSupport;
+import com.finsight.auth.UserSmeRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -53,6 +56,8 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
     private long smeInvoice2;
     private long smeUnpaidInvoice;
     private long otherInvoice;
+    private String ownerEmail;
+    private String authHeader;
 
     private final LocalDate start = LocalDate.of(2026, 2, 10);
 
@@ -60,6 +65,10 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
     void setUp() {
         sme = records.createSme("Scenario Integration SME", "USD");
         otherSme = records.createSme("Scenario Other SME", "EUR");
+        ownerEmail = "scenario-owner-" + UUID.randomUUID() + "@test.local";
+        TestPrincipal owner = createUserAndToken(ownerEmail, "Scenario Owner", "SME_OWNER");
+        assignSme(owner.profile().id(), sme, UserSmeRepository.ROLE_OWNER);
+        authHeader = owner.authorizationHeader();
 
         smeInvoice1 = insertInvoice(sme, "USD", "INV-SCEN-1", "INFLOW", "120.50", "PAID",
             start.minusDays(5), start);
@@ -78,6 +87,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
     @AfterEach
     void tearDown() {
+        deleteUsersByEmails(List.of(ownerEmail));
         for (String table : List.of("scenario_inputs", "financial_transactions", "scenarios", "invoices")) {
             jdbc.update("DELETE FROM " + table + " WHERE sme_id IN (?, ?)", sme, otherSme);
         }
@@ -135,7 +145,8 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             ]}
             """);
 
-        mockMvc.perform(get("/api/smes/{smeId}/scenarios", sme))
+        mockMvc.perform(get("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(3)))
             .andExpect(jsonPath("$[0].id").value(baselineId))
@@ -152,11 +163,14 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$[2].inputs[0].amount").value("250.30"))
             .andExpect(jsonPath("$[2].inputs[1].amount").value("100.50"));
 
-        mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, lateId))
+        mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, lateId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader))
             .andExpect(status().isNoContent());
-        mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, lateId))
+        mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, lateId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader))
             .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/smes/{smeId}/scenarios", sme))
+        mockMvc.perform(get("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(2)));
     }
@@ -195,6 +209,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
         // 1. BASELINE
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", sme, baselineId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(simulateBody))
             .andExpect(status().isOk())
@@ -216,6 +231,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
         // smeInvoice2 shifted Feb 12 + 3 = Feb 15 (> Feb 12) -> note
         // smeUnpaidInvoice has 0 payments -> note
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", sme, lateId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(simulateBody))
             .andExpect(status().isOk())
@@ -241,6 +257,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
         // Day 1 (Feb 11): +60.00 inflow added -> scenario closing 80.50 vs baseline 20.50
         // Feb 20 contract (400.00) is outside [Feb 10, Feb 12] -> note
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", sme, contractId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(simulateBody))
             .andExpect(status().isOk())
@@ -267,6 +284,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
     @Test
     void rejectsInvalidCreatePayloadsAndCrossSmeOwnershipWithoutLeakingSql() throws Exception {
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", 0)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Bad SME","kind":"BASELINE","inputs":[]}
@@ -275,15 +293,17 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$.status").value(400));
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", 999999L)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Unknown SME","kind":"BASELINE","inputs":[]}
                     """))
-            .andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.status").value(404));
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.status").value(403));
 
         // Blank name & unknown kind
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"   ","kind":"BASELINE"}
@@ -291,6 +311,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Invalid kind","kind":"MAGIC"}
@@ -299,6 +320,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
         // BASELINE with inputs
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Bad baseline","kind":"BASELINE","inputs":[{"amount":"10.00","expectedDate":"2026-02-11"}]}
@@ -307,6 +329,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
         // LATE_PAYMENT validations
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Empty late","kind":"LATE_PAYMENT","inputs":[]}
@@ -314,6 +337,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Delay zero","kind":"LATE_PAYMENT","inputs":[{"invoiceId":%d,"delayDays":0}]}
@@ -321,6 +345,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Late with amount","kind":"LATE_PAYMENT","inputs":[{"invoiceId":%d,"delayDays":5,"amount":"10.00"}]}
@@ -328,6 +353,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Duplicate invoice","kind":"LATE_PAYMENT","inputs":[
@@ -339,6 +365,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
         // Cross-SME invoice ownership check -> clean 404 without SQL details
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Cross SME invoice","kind":"LATE_PAYMENT","inputs":[{"invoiceId":%d,"delayDays":3}]}
@@ -350,6 +377,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
         // NEW_CONTRACT validations: fractional minor units, non-positive, invalid fields
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Fractional","kind":"NEW_CONTRACT","inputs":[{"amount":"10.005","expectedDate":"2026-02-11"}]}
@@ -357,6 +385,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"Non-positive","kind":"NEW_CONTRACT","inputs":[{"amount":"0.00","expectedDate":"2026-02-11"}]}
@@ -364,6 +393,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"name":"With invoiceId","kind":"NEW_CONTRACT","inputs":[{"invoiceId":%d,"amount":"10.00","expectedDate":"2026-02-11"}]}
@@ -380,21 +410,25 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             {"name":"Mine","kind":"BASELINE","inputs":[]}
             """);
 
-        mockMvc.perform(get("/api/smes/{smeId}/scenarios", 999999L))
+        mockMvc.perform(get("/api/smes/{smeId}/scenarios", 999999L)
+                .header(HttpHeaders.AUTHORIZATION, authHeader))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, otherScenarioId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader))
             .andExpect(status().isNotFound());
 
-        mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, otherScenarioId))
-            .andExpect(status().isNotFound());
-
-        // Unknown SME / cross-SME scenario simulate -> 404
+        // Unknown / unassigned SME simulate -> 403; cross-SME scenario on own SME -> 404
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", 999999L, smeScenarioId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"openingDate":"2026-02-10","openingAmount":"50.00","currency":"USD","endDate":"2026-02-12"}
                     """))
-            .andExpect(status().isNotFound());
+            .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", sme, otherScenarioId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"openingDate":"2026-02-10","openingAmount":"50.00","currency":"USD","endDate":"2026-02-12"}
@@ -403,6 +437,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
         // Currency mismatch -> 400
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", sme, smeScenarioId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"openingDate":"2026-02-10","openingAmount":"50.00","currency":"EUR","endDate":"2026-02-12"}
@@ -413,6 +448,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
         // Fractional / malformed openingAmount -> 400
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", sme, smeScenarioId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"openingDate":"2026-02-10","openingAmount":"50.001","currency":"USD","endDate":"2026-02-12"}
@@ -421,6 +457,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
         // Reversed or oversized date range -> 400
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", sme, smeScenarioId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"openingDate":"2026-02-12","openingAmount":"50.00","currency":"USD","endDate":"2026-02-10"}
@@ -428,6 +465,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/smes/{smeId}/scenarios/{scenarioId}/simulate", sme, smeScenarioId)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"openingDate":"2026-02-01","openingAmount":"50.00","currency":"USD","endDate":"2026-03-04"}
@@ -437,6 +475,7 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
 
     private long createScenarioAndGetId(String jsonBody) throws Exception {
         String body = mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(jsonBody))
             .andExpect(status().isCreated())

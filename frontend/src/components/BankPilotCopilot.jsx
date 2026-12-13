@@ -194,9 +194,11 @@ export function BankPilotCopilot({
     };
 
     const requestMessages = [
-      ...conversation.map((msg) => ({ role: msg.role, content: msg.content })),
+      ...conversation
+        .filter((msg) => msg?.role === 'user' && msg?.content)
+        .map((msg) => ({ role: 'user', content: msg.content })),
       { role: 'user', content: trimmed },
-    ];
+    ].slice(-10);
 
     setError(null);
     setBusy(true);
@@ -413,6 +415,7 @@ export function BankPilotCopilot({
                 : 'Confirm opening balance & dates above to enable the copilot…'
             }
             value={inputText}
+            maxLength={2000}
             onChange={(e) => setInputText(e.target.value)}
             disabled={!hasParams || busy}
           />

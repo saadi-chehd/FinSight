@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ScenarioService {
     private static final int MAX_NAME_LENGTH = 200;
     private static final int MAX_DELAY_DAYS = 3650;
+    private static final int MAX_INPUTS = 50;
 
     private final ScenarioRepository scenarioRepository;
     private final FinancialReadRepository financialReadRepository;
@@ -173,6 +174,9 @@ public class ScenarioService {
         ScenarioKind kind,
         List<CreateScenarioInputRequest> rawInputs
     ) {
+        if (rawInputs.size() > MAX_INPUTS) {
+            throw new IllegalArgumentException("Scenario inputs must not exceed " + MAX_INPUTS + " entries");
+        }
         for (CreateScenarioInputRequest item : rawInputs) {
             if (item == null) {
                 throw new IllegalArgumentException("Scenario input item cannot be null");

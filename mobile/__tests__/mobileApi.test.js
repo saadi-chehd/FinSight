@@ -1,5 +1,20 @@
 jest.mock('expo/virtual/env', () => ({ env: process.env }), { virtual: true });
 
+jest.mock('expo-secure-store', () => {
+  const store = new Map();
+  return {
+    getItemAsync: jest.fn(async (key) => (store.has(key) ? store.get(key) : null)),
+    setItemAsync: jest.fn(async (key, val) => {
+      store.set(key, String(val));
+    }),
+    deleteItemAsync: jest.fn(async (key) => {
+      store.delete(key);
+    }),
+    __clear: () => store.clear(),
+    __has: (key) => store.has(key),
+  };
+});
+
 jest.mock('@react-native-async-storage/async-storage', () => {
   const store = new Map();
   return {
@@ -13,6 +28,7 @@ jest.mock('@react-native-async-storage/async-storage', () => {
         store.delete(key);
       }),
       __clear: () => store.clear(),
+      __setRaw: (key, val) => store.set(key, String(val)),
     },
   };
 });
@@ -27,7 +43,9 @@ jest.mock('expo-constants', () => ({
 }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import {
+  AUTH_TOKEN_KEY,
   ApiClientError,
   chatBankPilotCopilot,
   clearAuthToken,
@@ -39,6 +57,7 @@ import {
   getCashFlow,
   getCurrentUser,
   getFriendlyErrorMessage,
+  hydrateApiConfig,
   loginUser,
   logoutUser,
   normalizeBaseUrl,
@@ -63,6 +82,7 @@ describe('mobileApi URL resolution, auth headers, and error handling', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     AsyncStorage.__clear();
+    SecureStore.__clear();
     await clearAuthToken();
     await clearCustomApiBaseUrl();
     setOnUnauthorized(null);
@@ -244,8 +264,10 @@ describe('mobileApi URL resolution, auth headers, and error handling', () => {
     ).rejects.toBeInstanceOf(ApiClientError);
 
     expect(getAuthToken()).toBeNull();
-    expect(AsyncStorage.removeItem).toHaveBeenCalled();
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(AUTH_TOKEN_KEY);
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith(AUTH_TOKEN_KEY);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledWith('session_expired');
 
     await setAuthToken('jwt-keep-for-login-error');
     global.fetch = jest.fn().mockResolvedValueOnce(
@@ -260,6 +282,41 @@ describe('mobileApi URL resolution, auth headers, and error handling', () => {
     );
     expect(getAuthToken()).toBe('jwt-keep-for-login-error');
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+
+    // 403 must NOT clear token or trigger onUnauthorized
+    global.fetch = jest.fn().mockResolvedValueOnce(
+      mockJsonResponse(
+        { status: 403, error: 'FORBIDDEN', message: 'Access denied', path: '/api/smes/2/cash-flow' },
+        { status: 403 },
+      ),
+    );
+    await expect(
+      getCashFlow(2, {
+        openingDate: '2024-01-01',
+        openingAmount: '5000.00',
+        currency: 'USD',
+        endDate: '2025-12-31',
+      }),
+    ).rejects.toBeInstanceOf(ApiClientError);
+    expect(getAuthToken()).toBe('jwt-keep-for-login-error');
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  test('stores auth tokens in SecureStore, migrates legacy AsyncStorage token, and wipes both on clearAuthToken', async () => {
+    await setAuthToken('secure-tok-1');
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(AUTH_TOKEN_KEY, 'secure-tok-1');
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+
+    await clearAuthToken();
+    expect(SecureStore.__has(AUTH_TOKEN_KEY)).toBe(false);
+    expect(getAuthToken()).toBeNull();
+
+    // Simulate legacy plaintext token in AsyncStorage -> migrated to SecureStore and deleted from AsyncStorage
+    AsyncStorage.__setRaw(AUTH_TOKEN_KEY, 'legacy-async-tok');
+    const hydrated = await hydrateApiConfig();
+    expect(hydrated.token).toBe('legacy-async-tok');
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(AUTH_TOKEN_KEY, 'legacy-async-tok');
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith(AUTH_TOKEN_KEY);
   });
 
   test('chatBankPilotCopilot calls POST /api/smes/1/bankpilot/chat with Bearer header and JSON body', async () => {

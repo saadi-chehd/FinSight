@@ -5,6 +5,6 @@ module.exports = {
     '^.+\\.jsx?$': 'babel-jest',
   },
   transformIgnorePatterns: [
-    '/node_modules/(?!(expo-constants|@react-native-async-storage)/)',
+    '/node_modules/(?!(expo-constants|expo-secure-store|expo-modules-core|@react-native-async-storage)/)',
   ],
 };

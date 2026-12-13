@@ -200,7 +200,13 @@ describe('Dashboard Progressive Disclosure & Simplification', () => {
   it('switches segmented sub-tabs in CashFlowForecastView cleanly', async () => {
     vi.stubGlobal('fetch', createFetchMock());
 
-    render(<CashFlowForecastView sme={SAMPLE_SME} params={SAMPLE_PARAMS} />);
+    render(
+      <CashFlowForecastView
+        sme={SAMPLE_SME}
+        params={SAMPLE_PARAMS}
+        user={{ email: 'analyst@bankpilot.local', role: 'BANK_ANALYST' }}
+      />,
+    );
 
     const tablist = screen.getByRole('tablist', { name: /Cash Flow Sections/i });
     const summaryTab = within(tablist).getByRole('tab', { name: /Summary & Forecast/i });

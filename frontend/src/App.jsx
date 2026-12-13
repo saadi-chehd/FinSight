@@ -61,6 +61,7 @@ export function App() {
 
   const [workspace, setWorkspace] = useState('finsight');
   const [activeTab, setActiveTab] = useState('cashflow');
+  const [sessionNotice, setSessionNotice] = useState(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
 
@@ -80,10 +81,14 @@ export function App() {
   const [editingOpeningBySme, setEditingOpeningBySme] = useState({});
   const [validationErrors, setValidationErrors] = useState({});
 
-  const resetSessionState = useCallback(() => {
+  const resetSessionState = useCallback((notice = null) => {
     setCurrentUser(null);
     setAuthStatus('unauthenticated');
-    setUnauthView('welcome');
+    setWorkspace('finsight');
+    setActiveTab('cashflow');
+    setAuthInitialMode('login');
+    setUnauthView(notice ? 'auth' : 'welcome');
+    setSessionNotice(notice);
     setSmes([]);
     setSelectedSmeId('');
     setDraftsBySme({});
@@ -96,8 +101,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    setOnUnauthorized(() => {
-      resetSessionState();
+    setOnUnauthorized((reason) => {
+      resetSessionState(
+        reason === 'session_expired' ? 'Your session has expired. Please sign in again.' : null,
+      );
     });
     return () => setOnUnauthorized(null);
   }, [resetSessionState]);
@@ -187,6 +194,7 @@ export function App() {
     if (token) {
       setAuthToken(token);
     }
+    setSessionNotice(null);
     setCurrentUser(user);
     setWorkspace(user?.role === 'BANK_ANALYST' ? 'bankpilot' : 'finsight');
     setActiveTab('cashflow');
@@ -367,7 +375,11 @@ export function App() {
       return (
         <AuthPage
           initialMode={authInitialMode}
-          onBack={() => setUnauthView('welcome')}
+          sessionNotice={sessionNotice}
+          onBack={() => {
+            setSessionNotice(null);
+            setUnauthView('welcome');
+          }}
           onAuthSuccess={handleAuthSuccess}
         />
       );
@@ -375,6 +387,7 @@ export function App() {
     return (
       <WelcomePage
         onOpenAuth={(mode = 'login') => {
+          setSessionNotice(null);
           setAuthInitialMode(mode);
           setUnauthView('auth');
         }}
@@ -383,7 +396,9 @@ export function App() {
     );
   }
 
-  const roleLabel = currentUser?.role === 'BANK_ANALYST' ? 'BankPilot Analyst' : 'SME Owner';
+  const isBankAnalyst = currentUser?.role === 'BANK_ANALYST';
+  const effectiveWorkspace = workspace === 'bankpilot' && isBankAnalyst ? 'bankpilot' : 'finsight';
+  const roleLabel = isBankAnalyst ? 'BankPilot Analyst' : 'SME Owner';
 
   const overallHealthState =
     health.backend === 'down' || health.database === 'down'
@@ -400,7 +415,7 @@ export function App() {
         : 'Checking System…';
 
   const pageMeta =
-    workspace === 'bankpilot'
+    effectiveWorkspace === 'bankpilot'
       ? {
           title: 'BankPilot Portfolio Review',
           subtitle: 'Human-governed multi-SME liquidity review, audited provenance & exportable briefs',
@@ -423,7 +438,7 @@ export function App() {
             };
 
   return (
-    <div className="app-shell" data-workspace={workspace}>
+    <div className="app-shell" data-workspace={effectiveWorkspace}>
       {mobileNavOpen && (
         <div
           className="sidebar-backdrop no-print"
@@ -474,9 +489,9 @@ export function App() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={workspace === 'finsight' && activeTab === 'cashflow'}
+                aria-selected={effectiveWorkspace === 'finsight' && activeTab === 'cashflow'}
                 aria-label="Cash Flow & Forecast"
-                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'cashflow' ? 'active' : ''}`}
+                className={`sidebar-item ${effectiveWorkspace === 'finsight' && activeTab === 'cashflow' ? 'active' : ''}`}
                 onClick={() => {
                   setWorkspace('finsight');
                   setActiveTab('cashflow');
@@ -490,9 +505,9 @@ export function App() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={workspace === 'finsight' && activeTab === 'invoices'}
+                aria-selected={effectiveWorkspace === 'finsight' && activeTab === 'invoices'}
                 aria-label="Invoices & Ledger"
-                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'invoices' ? 'active' : ''}`}
+                className={`sidebar-item ${effectiveWorkspace === 'finsight' && activeTab === 'invoices' ? 'active' : ''}`}
                 onClick={() => {
                   setWorkspace('finsight');
                   setActiveTab('invoices');
@@ -506,9 +521,9 @@ export function App() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={workspace === 'finsight' && activeTab === 'scenarios'}
+                aria-selected={effectiveWorkspace === 'finsight' && activeTab === 'scenarios'}
                 aria-label="Scenario Simulator"
-                className={`sidebar-item ${workspace === 'finsight' && activeTab === 'scenarios' ? 'active' : ''}`}
+                className={`sidebar-item ${effectiveWorkspace === 'finsight' && activeTab === 'scenarios' ? 'active' : ''}`}
                 onClick={() => {
                   setWorkspace('finsight');
                   setActiveTab('scenarios');
@@ -521,22 +536,24 @@ export function App() {
             </div>
           </div>
 
-          <div className="sidebar-group">
-            <span className="sidebar-section-label">Governance Review</span>
-            <div className="sidebar-nav" role="navigation" aria-label="Governance Workspace">
-              <button
-                type="button"
-                className={`sidebar-item ${workspace === 'bankpilot' ? 'active-bankpilot' : ''}`}
-                onClick={() => {
-                  setWorkspace('bankpilot');
-                  setMobileNavOpen(false);
-                }}
-              >
-                <Building2 size={17} aria-hidden="true" />
-                <span className="sidebar-item-label">BankPilot Review</span>
-              </button>
+          {isBankAnalyst && (
+            <div className="sidebar-group">
+              <span className="sidebar-section-label">Governance Review</span>
+              <div className="sidebar-nav" role="navigation" aria-label="Governance Workspace">
+                <button
+                  type="button"
+                  className={`sidebar-item ${effectiveWorkspace === 'bankpilot' ? 'active-bankpilot' : ''}`}
+                  onClick={() => {
+                    setWorkspace('bankpilot');
+                    setMobileNavOpen(false);
+                  }}
+                >
+                  <Building2 size={17} aria-hidden="true" />
+                  <span className="sidebar-item-label">BankPilot Review</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <div className="sidebar-footer">
@@ -626,8 +643,8 @@ export function App() {
             </div>
 
             <div className="topbar-right">
-              <Badge tone={workspace === 'bankpilot' ? 'teal' : 'indigo'}>
-                {workspace === 'bankpilot' ? 'BankPilot Governance' : 'FinSight SME'}
+              <Badge tone={effectiveWorkspace === 'bankpilot' ? 'teal' : 'indigo'}>
+                {effectiveWorkspace === 'bankpilot' ? 'BankPilot Governance' : 'FinSight SME'}
               </Badge>
             </div>
           </div>
@@ -642,7 +659,7 @@ export function App() {
             />
           )}
 
-          {workspace === 'finsight' ? (
+          {effectiveWorkspace === 'finsight' ? (
             <>
               <section
                 className={`control-card no-print ${!isCompactOpening && !committedParams ? 'control-card-onboarding' : ''}`}
@@ -805,8 +822,8 @@ export function App() {
 
               {!selectedSme && !smesLoading ? (
                 <EmptyState
-                  title="No SME records found"
-                  description="Load SME data into PostgreSQL (for example via the manual FS1 synthetic data CLI) and refresh from the system status panel."
+                  title="No SMEs assigned to your account"
+                  description="Only explicitly authorized SMEs are visible for your account. Ask an administrator to assign SME access via the provisioning CLI."
                 />
               ) : (
                 <>
@@ -828,7 +845,9 @@ export function App() {
                       defaultTo={committedParams?.endDate || ''}
                     />
                   )}
-                  {activeTab === 'scenarios' && <ScenarioSimulatorView sme={selectedSme} params={committedParams} />}
+                  {activeTab === 'scenarios' && (
+                    <ScenarioSimulatorView sme={selectedSme} params={committedParams} user={currentUser} />
+                  )}
                 </>
               )}
             </>
