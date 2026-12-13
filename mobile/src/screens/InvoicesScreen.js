@@ -1,20 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Badge from '../components/Badge';
 import GlassCard from '../components/GlassCard';
 import {
+  cancelInvoice,
+  createInvoice,
+  createTransaction,
   getFriendlyErrorMessage,
   getInvoiceSummary,
   getTransactions,
+  recordInvoicePayment,
+  voidTransaction,
 } from '../api/mobileApi';
 import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
 import {
@@ -157,7 +164,7 @@ function DirectionSummaryCard({ title, subtitle, direction, totals, currency }) 
   );
 }
 
-export function InvoicesScreen({ sme, params }) {
+export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged }) {
   const [section, setSection] = useState('summary');
 
   const defaultAsOfDate = params?.endDate || '';
@@ -182,6 +189,37 @@ export function InvoicesScreen({ sme, params }) {
   const [txError, setTxError] = useState(null);
   const [txDirectionFilter, setTxDirectionFilter] = useState('ALL');
   const [visibleTxCount, setVisibleTxCount] = useState(TX_PAGE_SIZE);
+
+  // Phase 2 write modal states
+  const [invModalVisible, setInvModalVisible] = useState(false);
+  const [invForm, setInvForm] = useState({
+    reference: '',
+    direction: 'INFLOW',
+    counterparty: '',
+    issueDate: '',
+    dueDate: '',
+    subtotal: '',
+    taxAmount: '0.00',
+  });
+  const [invError, setInvError] = useState(null);
+  const [invSaving, setInvSaving] = useState(false);
+
+  const [payInv, setPayInv] = useState(null);
+  const [payForm, setPayForm] = useState({ bookedDate: '', amount: '', description: '' });
+  const [payError, setPayError] = useState(null);
+  const [paySaving, setPaySaving] = useState(false);
+
+  const [txModalVisible, setTxModalVisible] = useState(false);
+  const [txForm, setTxForm] = useState({
+    bookedDate: '',
+    direction: 'INFLOW',
+    transactionType: 'CUSTOMER_RECEIPT',
+    amount: '',
+    description: '',
+  });
+  const [txModalError, setTxModalError] = useState(null);
+  const [txSaving, setTxSaving] = useState(false);
+  const [mutationError, setMutationError] = useState(null);
 
   const summaryAbortRef = useRef(null);
   const txAbortRef = useRef(null);
@@ -437,6 +475,195 @@ export function InvoicesScreen({ sme, params }) {
     loadTransactions('', '');
   };
 
+  const refreshAfterMutation = useCallback(() => {
+    if (isValidIsoDate(asOfDate.trim())) {
+      loadSummary(asOfDate.trim());
+    }
+    loadTransactions(fromDate, toDate);
+    onDataChanged?.();
+  }, [asOfDate, fromDate, toDate, loadSummary, loadTransactions, onDataChanged]);
+
+  const handleOpenCreateInvoice = () => {
+    setInvForm({
+      reference: '',
+      direction: 'INFLOW',
+      counterparty: '',
+      issueDate: asOfDate || defaultAsOfDate || '',
+      dueDate: asOfDate || defaultAsOfDate || '',
+      subtotal: '',
+      taxAmount: '0.00',
+    });
+    setInvError(null);
+    setInvModalVisible(true);
+  };
+
+  const handleSubmitInvoice = async () => {
+    if (!sme?.id) return;
+    if (!invForm.reference.trim()) {
+      setInvError('Invoice reference is required.');
+      return;
+    }
+    if (!isValidIsoDate(invForm.issueDate.trim()) || !isValidIsoDate(invForm.dueDate.trim())) {
+      setInvError('Valid YYYY-MM-DD issue and due dates are required.');
+      return;
+    }
+    if (invForm.dueDate.trim() < invForm.issueDate.trim()) {
+      setInvError('Due date must be on or after issue date.');
+      return;
+    }
+    const subCheck = validateMoneyInput(invForm.subtotal, { allowNegative: false, allowZero: true });
+    if (!subCheck.valid) {
+      setInvError(subCheck.error);
+      return;
+    }
+    const taxCheck = validateMoneyInput(invForm.taxAmount.trim() || '0.00', {
+      allowNegative: false,
+      allowZero: true,
+    });
+    if (!taxCheck.valid) {
+      setInvError(taxCheck.error);
+      return;
+    }
+    const total = sumMoneyStrings([subCheck.normalized, taxCheck.normalized]);
+    if (compareMoneyStrings(total, '0.00') <= 0) {
+      setInvError('Invoice total must be greater than 0.00.');
+      return;
+    }
+
+    setInvSaving(true);
+    setInvError(null);
+    try {
+      await createInvoice(sme.id, {
+        reference: invForm.reference.trim(),
+        direction: invForm.direction,
+        counterparty: invForm.counterparty.trim() || null,
+        issueDate: invForm.issueDate.trim(),
+        dueDate: invForm.dueDate.trim(),
+        currency: sme.currency || summaryCurrency,
+        subtotal: subCheck.normalized,
+        taxAmount: taxCheck.normalized,
+        amount: total,
+      });
+      setInvModalVisible(false);
+      refreshAfterMutation();
+    } catch (err) {
+      setInvError(getFriendlyErrorMessage(err));
+    } finally {
+      setInvSaving(false);
+    }
+  };
+
+  const handleOpenPay = (inv) => {
+    setPayInv(inv);
+    setPayForm({
+      bookedDate: asOfDate || inv.dueDate || '',
+      amount: inv.outstanding || '',
+      description: '',
+    });
+    setPayError(null);
+  };
+
+  const handleSubmitPayment = async () => {
+    if (!sme?.id || !payInv) return;
+    if (!isValidIsoDate(payForm.bookedDate.trim())) {
+      setPayError('Valid YYYY-MM-DD payment date is required.');
+      return;
+    }
+    const amtCheck = validateMoneyInput(payForm.amount, { allowNegative: false, allowZero: false });
+    if (!amtCheck.valid) {
+      setPayError(amtCheck.error);
+      return;
+    }
+    if (compareMoneyStrings(amtCheck.normalized, payInv.outstanding) > 0) {
+      setPayError('Payment cannot exceed remaining outstanding amount.');
+      return;
+    }
+    setPaySaving(true);
+    setPayError(null);
+    try {
+      const idempotencyKey = `mob-pay-${payInv.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      await recordInvoicePayment(sme.id, payInv.id, {
+        bookedDate: payForm.bookedDate.trim(),
+        amount: amtCheck.normalized,
+        currency: summaryCurrency,
+        description: payForm.description.trim() || null,
+        idempotencyKey,
+      });
+      setPayInv(null);
+      refreshAfterMutation();
+    } catch (err) {
+      setPayError(getFriendlyErrorMessage(err));
+    } finally {
+      setPaySaving(false);
+    }
+  };
+
+  const handleCancelInvoice = async (inv) => {
+    if (!sme?.id) return;
+    setMutationError(null);
+    try {
+      await cancelInvoice(sme.id, inv.id);
+      refreshAfterMutation();
+    } catch (err) {
+      setMutationError(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleOpenCreateTx = () => {
+    setTxForm({
+      bookedDate: asOfDate || toDate || defaultTo || '',
+      direction: 'INFLOW',
+      transactionType: 'CUSTOMER_RECEIPT',
+      amount: '',
+      description: '',
+    });
+    setTxModalError(null);
+    setTxModalVisible(true);
+  };
+
+  const handleSubmitTx = async () => {
+    if (!sme?.id) return;
+    if (!isValidIsoDate(txForm.bookedDate.trim())) {
+      setTxModalError('Valid YYYY-MM-DD booked date is required.');
+      return;
+    }
+    const amtCheck = validateMoneyInput(txForm.amount, { allowNegative: false, allowZero: false });
+    if (!amtCheck.valid) {
+      setTxModalError(amtCheck.error);
+      return;
+    }
+    setTxSaving(true);
+    setTxModalError(null);
+    try {
+      await createTransaction(sme.id, {
+        bookedDate: txForm.bookedDate.trim(),
+        direction: txForm.direction,
+        transactionType: txForm.transactionType,
+        amount: amtCheck.normalized,
+        currency: ledgerCurrency,
+        description: txForm.description.trim() || null,
+        idempotencyKey: `mob-tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      });
+      setTxModalVisible(false);
+      refreshAfterMutation();
+    } catch (err) {
+      setTxModalError(getFriendlyErrorMessage(err));
+    } finally {
+      setTxSaving(false);
+    }
+  };
+
+  const handleVoidTx = async (tx) => {
+    if (!sme?.id) return;
+    setMutationError(null);
+    try {
+      await voidTransaction(sme.id, tx.id, 'Voided from mobile');
+      refreshAfterMutation();
+    } catch (err) {
+      setMutationError(getFriendlyErrorMessage(err));
+    }
+  };
+
   return (
     <View style={styles.container}>
       {/* Segmented Control */}
@@ -510,6 +737,18 @@ export function InvoicesScreen({ sme, params }) {
             </View>
 
             {Boolean(asOfError) && <Text style={styles.validationText}>{asOfError}</Text>}
+
+            {canWrite && (
+              <Pressable
+                style={({ pressed }) => [styles.primaryBtn, { marginTop: SPACING.sm }, pressed && styles.pressed]}
+                onPress={handleOpenCreateInvoice}
+                accessibilityRole="button"
+              >
+                <Text style={styles.primaryBtnText}>+ Create Invoice</Text>
+              </Pressable>
+            )}
+
+            {Boolean(mutationError) && <Text style={styles.validationText}>{mutationError}</Text>}
 
             {syntheticSme && (
               <Pressable
@@ -694,6 +933,28 @@ export function InvoicesScreen({ sme, params }) {
                             </Text>
                           </View>
                         </View>
+
+                        {canWrite &&
+                        (inv.effectiveStatus === 'UNPAID' || inv.effectiveStatus === 'PARTIALLY_PAID') ? (
+                          <View style={styles.txActionsRow}>
+                            <Pressable
+                              style={({ pressed }) => [styles.primaryBtn, { flex: 1, marginTop: SPACING.sm }, pressed && styles.pressed]}
+                              onPress={() => handleOpenPay(inv)}
+                              accessibilityRole="button"
+                            >
+                              <Text style={styles.primaryBtnText}>Record Payment</Text>
+                            </Pressable>
+                            {inv.effectiveStatus === 'UNPAID' ? (
+                              <Pressable
+                                style={({ pressed }) => [styles.secondaryBtn, { marginTop: SPACING.sm }, pressed && styles.pressed]}
+                                onPress={() => handleCancelInvoice(inv)}
+                                accessibilityRole="button"
+                              >
+                                <Text style={styles.secondaryBtnText}>Cancel</Text>
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        ) : null}
                       </GlassCard>
                     );
                   })}
@@ -781,6 +1042,18 @@ export function InvoicesScreen({ sme, params }) {
                 </Pressable>
               )}
             </View>
+
+            {canWrite && (
+              <Pressable
+                style={({ pressed }) => [styles.secondaryBtn, { marginTop: SPACING.sm }, pressed && styles.pressed]}
+                onPress={handleOpenCreateTx}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.secondaryBtnText, { color: COLORS.cobalt }]}>+ Record Income / Expense</Text>
+              </Pressable>
+            )}
+
+            {Boolean(mutationError) && <Text style={styles.validationText}>{mutationError}</Text>}
           </GlassCard>
 
           {txError && (
@@ -928,6 +1201,15 @@ export function InvoicesScreen({ sme, params }) {
                             {formatTxSignedAmount(tx.amount, tx.direction, txCurrency)}
                           </Text>
                         </View>
+                        {canWrite && !tx.voidedAt ? (
+                          <Pressable
+                            style={({ pressed }) => [styles.voidBtn, pressed && styles.pressed]}
+                            onPress={() => handleVoidTx(tx)}
+                            accessibilityRole="button"
+                          >
+                            <Text style={styles.voidBtnText}>Void Transaction</Text>
+                          </Pressable>
+                        ) : null}
                       </GlassCard>
                     );
                   })}
@@ -949,6 +1231,241 @@ export function InvoicesScreen({ sme, params }) {
           )}
         </ScrollView>
       )}
+
+      {/* Create Invoice Modal */}
+      <Modal
+        visible={invModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setInvModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setInvModalVisible(false)} />
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={TYPOGRAPHY.h2}>Create Invoice ({summaryCurrency})</Text>
+              <TouchableOpacity onPress={() => setInvModalVisible(false)} accessibilityRole="button">
+                <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalBody}>
+              {invError ? <Text style={styles.validationText}>{invError}</Text> : null}
+              <Text style={styles.fieldLabel}>Direction</Text>
+              <View style={styles.chipRow}>
+                {['INFLOW', 'OUTFLOW'].map((dir) => (
+                  <Pressable
+                    key={dir}
+                    style={[styles.filterChip, invForm.direction === dir && styles.filterChipActive]}
+                    onPress={() => setInvForm((p) => ({ ...p, direction: dir }))}
+                  >
+                    <Text style={[styles.filterChipText, invForm.direction === dir && styles.filterChipTextActive]}>
+                      {dir === 'INFLOW' ? 'Receivable' : 'Payable'}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.fieldLabel}>Reference</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={invForm.reference}
+                onChangeText={(v) => setInvForm((p) => ({ ...p, reference: v }))}
+                placeholder="INV-2026-001"
+                placeholderTextColor={COLORS.textCents}
+              />
+              <Text style={styles.fieldLabel}>Customer / Supplier (Optional)</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={invForm.counterparty}
+                onChangeText={(v) => setInvForm((p) => ({ ...p, counterparty: v }))}
+                placeholder="Counterparty name"
+                placeholderTextColor={COLORS.textCents}
+              />
+              <View style={styles.txDatesRow}>
+                <View style={styles.txDateCol}>
+                  <Text style={styles.fieldLabel}>Issue Date</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    value={invForm.issueDate}
+                    onChangeText={(v) => setInvForm((p) => ({ ...p, issueDate: v }))}
+                    placeholder="YYYY-MM-DD"
+                    autoCapitalize="none"
+                  />
+                </View>
+                <View style={styles.txDateCol}>
+                  <Text style={styles.fieldLabel}>Due Date</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    value={invForm.dueDate}
+                    onChangeText={(v) => setInvForm((p) => ({ ...p, dueDate: v }))}
+                    placeholder="YYYY-MM-DD"
+                    autoCapitalize="none"
+                  />
+                </View>
+              </View>
+              <View style={styles.txDatesRow}>
+                <View style={styles.txDateCol}>
+                  <Text style={styles.fieldLabel}>Subtotal</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    value={invForm.subtotal}
+                    onChangeText={(v) => setInvForm((p) => ({ ...p, subtotal: v }))}
+                    placeholder="1000.00"
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+                <View style={styles.txDateCol}>
+                  <Text style={styles.fieldLabel}>Tax</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    value={invForm.taxAmount}
+                    onChangeText={(v) => setInvForm((p) => ({ ...p, taxAmount: v }))}
+                    placeholder="0.00"
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+              </View>
+              <Pressable
+                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                onPress={handleSubmitInvoice}
+                disabled={invSaving}
+              >
+                <Text style={styles.primaryBtnText}>{invSaving ? 'Saving…' : 'Create Invoice'}</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Record Payment Modal */}
+      <Modal
+        visible={Boolean(payInv)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPayInv(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setPayInv(null)} />
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={TYPOGRAPHY.h2}>Record Payment — {payInv?.reference}</Text>
+              <TouchableOpacity onPress={() => setPayInv(null)} accessibilityRole="button">
+                <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalBody}>
+              {payError ? <Text style={styles.validationText}>{payError}</Text> : null}
+              <Text style={TYPOGRAPHY.caption}>
+                Remaining: {payInv ? formatMoneyDisplay(payInv.outstanding, summaryCurrency) : ''}
+              </Text>
+              <Text style={styles.fieldLabel}>Payment Date</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={payForm.bookedDate}
+                onChangeText={(v) => setPayForm((p) => ({ ...p, bookedDate: v }))}
+                placeholder="YYYY-MM-DD"
+                autoCapitalize="none"
+              />
+              <Text style={styles.fieldLabel}>Amount ({summaryCurrency})</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={payForm.amount}
+                onChangeText={(v) => setPayForm((p) => ({ ...p, amount: v }))}
+                keyboardType="decimal-pad"
+              />
+              <Text style={styles.fieldLabel}>Description (Optional)</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={payForm.description}
+                onChangeText={(v) => setPayForm((p) => ({ ...p, description: v }))}
+                placeholder="Bank transfer"
+              />
+              <Pressable
+                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                onPress={handleSubmitPayment}
+                disabled={paySaving}
+              >
+                <Text style={styles.primaryBtnText}>{paySaving ? 'Recording…' : 'Record Payment'}</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Create Transaction Modal */}
+      <Modal
+        visible={txModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTxModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setTxModalVisible(false)} />
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={TYPOGRAPHY.h2}>Record Transaction ({ledgerCurrency})</Text>
+              <TouchableOpacity onPress={() => setTxModalVisible(false)} accessibilityRole="button">
+                <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalBody}>
+              {txModalError ? <Text style={styles.validationText}>{txModalError}</Text> : null}
+              <View style={styles.chipRow}>
+                {[
+                  { dir: 'INFLOW', type: 'CUSTOMER_RECEIPT', label: 'Income' },
+                  { dir: 'OUTFLOW', type: 'PAYROLL', label: 'Payroll Expense' },
+                  { dir: 'OUTFLOW', type: 'OTHER', label: 'Other Expense' },
+                ].map((opt) => {
+                  const active =
+                    txForm.direction === opt.dir && txForm.transactionType === opt.type;
+                  return (
+                    <Pressable
+                      key={`${opt.dir}-${opt.type}`}
+                      style={[styles.filterChip, active && styles.filterChipActive]}
+                      onPress={() =>
+                        setTxForm((p) => ({ ...p, direction: opt.dir, transactionType: opt.type }))
+                      }
+                    >
+                      <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.fieldLabel}>Booked Date</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={txForm.bookedDate}
+                onChangeText={(v) => setTxForm((p) => ({ ...p, bookedDate: v }))}
+                placeholder="YYYY-MM-DD"
+                autoCapitalize="none"
+              />
+              <Text style={styles.fieldLabel}>Amount ({ledgerCurrency})</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={txForm.amount}
+                onChangeText={(v) => setTxForm((p) => ({ ...p, amount: v }))}
+                keyboardType="decimal-pad"
+                placeholder="250.00"
+              />
+              <Text style={styles.fieldLabel}>Description (Optional)</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={txForm.description}
+                onChangeText={(v) => setTxForm((p) => ({ ...p, description: v }))}
+                placeholder="Description"
+              />
+              <Pressable
+                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                onPress={handleSubmitTx}
+                disabled={txSaving}
+              >
+                <Text style={styles.primaryBtnText}>{txSaving ? 'Saving…' : 'Record Transaction'}</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1375,6 +1892,58 @@ const styles = StyleSheet.create({
   },
   textDanger: {
     color: COLORS.danger,
+  },
+  voidBtn: {
+    marginTop: SPACING.sm,
+    alignSelf: 'flex-end',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  voidBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: COLORS.backdrop,
+  },
+  modalSheet: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xxl,
+    maxHeight: '88%',
+    ...SHADOWS.sheet,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.md,
+  },
+  modalBody: {
+    gap: SPACING.sm,
+    paddingBottom: SPACING.md,
+  },
+  modalInput: {
+    minHeight: 44,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.inputBorder,
+    paddingHorizontal: 12,
+    color: COLORS.textPrimary,
+    fontSize: 14,
   },
 });
 

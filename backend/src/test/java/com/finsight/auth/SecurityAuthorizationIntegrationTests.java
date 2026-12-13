@@ -117,7 +117,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresTestSupport {
     void setUp() {
         smeA = records.createSme("Real SME Alpha", "USD");
         smeB = records.createSme("Real SME Beta", "USD");
-        syntheticSme = records.createSme("SYNTHETIC FS1-99999999-A Demo Retail", "USD");
+        syntheticSme = records.createSyntheticSme("SYNTHETIC FS1-99999999-A Demo Retail", "USD");
 
         records.recordTransaction(smeA, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("1000.00"));
         records.recordTransaction(smeB, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("2500.00"));
@@ -429,6 +429,27 @@ class SecurityAuthorizationIntegrationTests extends PostgresTestSupport {
         mockMvc.perform(get("/api/smes")
                 .header(HttpHeaders.AUTHORIZATION, bearer(demoOwner.token())))
             .andExpect(status().isUnauthorized());
+
+        // Real SME with a spoofed "SYNTHETIC FS1-" name must NEVER be treated as synthetic or accessible to demo sessions
+        long imposterRealSme = records.createSme("SYNTHETIC FS1-99999997-A Imposter Real Co", "USD");
+        try {
+            assertEquals(Boolean.FALSE, jdbc.queryForObject(
+                "SELECT is_synthetic FROM smes WHERE id = ?", Boolean.class, imposterRealSme));
+            assertFalse(userSmeRepository.hasSyntheticAccess(
+                demoOwner.user().id(), imposterRealSme, UserSmeRepository.ROLE_OWNER));
+
+            assignSme(demoOwner.user().id(), imposterRealSme, UserSmeRepository.ROLE_OWNER);
+            SmeAuthorizationService authCheck = new SmeAuthorizationService(userSmeRepository);
+            assertFalse(authCheck.findAccessibleSmes(demoOwner.user()).stream().anyMatch(s -> s.id() == imposterRealSme));
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> authCheck.requireSmeReadAccess(demoOwner.user(), imposterRealSme));
+
+            enabledDemo.demoLogin(new DemoLoginRequest("SME_OWNER"));
+            assertFalse(userSmeRepository.hasAccess(
+                demoOwner.user().id(), imposterRealSme, UserSmeRepository.ROLE_OWNER));
+        } finally {
+            jdbc.update("DELETE FROM smes WHERE id = ?", imposterRealSme);
+        }
 
         // Even if a stale non-synthetic assignment exists in DB, read-time check blocks it AND demoLogin prunes it
         assignSme(demoOwner.user().id(), smeA, UserSmeRepository.ROLE_OWNER);

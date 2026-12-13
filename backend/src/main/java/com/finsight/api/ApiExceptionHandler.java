@@ -30,6 +30,11 @@ public class ApiExceptionHandler {
         return build(HttpStatus.NOT_FOUND, "NOT_FOUND", safeMessage(ex.getMessage(), "Resource not found"), request);
     }
 
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiError> handleConflict(ConflictException ex, HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, "CONFLICT", safeMessage(ex.getMessage(), "Operation conflicts with current state"), request);
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiError> handleMissingRoute(NoResourceFoundException ex, HttpServletRequest request) {
         return build(HttpStatus.NOT_FOUND, "NOT_FOUND", "Endpoint not found", request);

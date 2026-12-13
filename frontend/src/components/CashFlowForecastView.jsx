@@ -1249,11 +1249,18 @@ export function CashFlowForecastView({
             )}
 
             {forecastError && (
-              <ApiErrorAlert
-                error={forecastError}
-                title="Forecasting Service Unavailable or Input Rejected"
-                onRetry={() => setForecastNonce((n) => n + 1)}
-              />
+              forecastError.status === 422 && !showTechnicalDiagnostics ? (
+                <DisclaimerBanner
+                  title="More cash history needed for an outlook"
+                  text={forecastError.message || 'Record more daily cash history before generating a forward cash-flow outlook. Deterministic cash flow and invoice aging remain available above.'}
+                />
+              ) : (
+                <ApiErrorAlert
+                  error={forecastError}
+                  title="Forecasting Service Unavailable or Input Rejected"
+                  onRetry={() => setForecastNonce((n) => n + 1)}
+                />
+              )
             )}
 
             {forecast && (

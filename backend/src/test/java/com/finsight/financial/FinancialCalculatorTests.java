@@ -207,4 +207,51 @@ class FinancialCalculatorTests {
         assertThrows(IllegalArgumentException.class, () -> new FinancialReportService(null,calculator,money("-1.00"),10));
         assertThrows(IllegalArgumentException.class, () -> new FinancialReportService(null,calculator,money("0.00"),0));
     }
+
+    @Test
+    void computesDeterministicArApAgingBucketsAtExactBoundaryDays() {
+        LocalDate asOf = LocalDate.of(2026, 6, 30);
+        LocalDate issued = LocalDate.of(2026, 1, 1);
+        var invoices = List.of(
+            invoice(1, Direction.INFLOW, "100.00", PaymentStatus.UNPAID, issued, asOf),                  // 0d -> NOT_YET_DUE
+            invoice(2, Direction.INFLOW, "200.00", PaymentStatus.UNPAID, issued, asOf.minusDays(1)),      // 1d -> DAYS_1_30
+            invoice(3, Direction.INFLOW, "300.00", PaymentStatus.PARTIALLY_PAID, issued, asOf.minusDays(30)), // 30d -> DAYS_1_30 (after 50 payment -> 250)
+            invoice(4, Direction.INFLOW, "400.00", PaymentStatus.UNPAID, issued, asOf.minusDays(31)),     // 31d -> DAYS_31_60
+            invoice(5, Direction.INFLOW, "500.00", PaymentStatus.UNPAID, issued, asOf.minusDays(61)),     // 61d -> DAYS_61_90
+            invoice(6, Direction.INFLOW, "600.00", PaymentStatus.UNPAID, issued, asOf.minusDays(91)),     // 91d -> OVER_90
+            invoice(7, Direction.INFLOW, "700.00", PaymentStatus.PAID, issued, asOf.minusDays(120)),      // paid -> excluded
+            invoice(8, Direction.INFLOW, "800.00", PaymentStatus.CANCELLED, issued, asOf.minusDays(120)), // cancelled -> excluded
+            invoice(9, Direction.OUTFLOW, "150.00", PaymentStatus.UNPAID, issued, asOf.plusDays(10)),     // -10d -> NOT_YET_DUE AP
+            invoice(10, Direction.OUTFLOW, "250.00", PaymentStatus.UNPAID, issued, asOf.minusDays(90))    // 90d -> DAYS_61_90 AP
+        );
+        var payments = List.of(
+            new Movement(1, 3L, issued.plusDays(5), "USD", Direction.INFLOW, money("50.00")),
+            new Movement(2, 7L, issued.plusDays(5), "USD", Direction.INFLOW, money("700.00"))
+        );
+
+        AgingReport aging = calculator.agingReport(1L, "USD", asOf, invoices, payments);
+
+        assertEquals(6, aging.receivables().openCount());
+        assertEquals(money("2050.00"), aging.receivables().totalOutstanding());
+        assertEquals(5, aging.receivables().overdueCount());
+        assertEquals(money("1950.00"), aging.receivables().overdueOutstanding());
+
+        assertEquals(money("100.00"), agingBucket(aging.receivables(), AgingBucketKind.NOT_YET_DUE).outstanding());
+        assertEquals(money("450.00"), agingBucket(aging.receivables(), AgingBucketKind.DAYS_1_30).outstanding());
+        assertEquals(2, agingBucket(aging.receivables(), AgingBucketKind.DAYS_1_30).count());
+        assertEquals(money("400.00"), agingBucket(aging.receivables(), AgingBucketKind.DAYS_31_60).outstanding());
+        assertEquals(money("500.00"), agingBucket(aging.receivables(), AgingBucketKind.DAYS_61_90).outstanding());
+        assertEquals(money("600.00"), agingBucket(aging.receivables(), AgingBucketKind.OVER_90).outstanding());
+
+        assertEquals(2, aging.payables().openCount());
+        assertEquals(money("400.00"), aging.payables().totalOutstanding());
+        assertEquals(1, aging.payables().overdueCount());
+        assertEquals(money("250.00"), aging.payables().overdueOutstanding());
+        assertEquals(money("150.00"), agingBucket(aging.payables(), AgingBucketKind.NOT_YET_DUE).outstanding());
+        assertEquals(money("250.00"), agingBucket(aging.payables(), AgingBucketKind.DAYS_61_90).outstanding());
+    }
+
+    private static AgingBucketSummary agingBucket(DirectionAging aging, AgingBucketKind kind) {
+        return aging.buckets().stream().filter(b -> b.bucket() == kind).findFirst().orElseThrow();
+    }
 }

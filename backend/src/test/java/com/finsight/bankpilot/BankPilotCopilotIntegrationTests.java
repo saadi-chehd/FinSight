@@ -80,7 +80,7 @@ class BankPilotCopilotIntegrationTests extends PostgresTestSupport {
     void setUp() {
         when(geminiCopilotClient.isConfigured()).thenReturn(false);
 
-        smeId = records.createSme("SYNTHETIC FS1-20261018-A Fictional Retail", "USD");
+        smeId = records.createSyntheticSme("SYNTHETIC FS1-20261018-A Fictional Retail", "USD");
         analystEmail = "copilot-analyst-" + UUID.randomUUID() + "@test.local";
         TestPrincipal analyst = createUserAndToken(analystEmail, "BankPilot Reviewer", "BANK_ANALYST");
         assignSme(analyst.profile().id(), smeId, UserSmeRepository.ROLE_ASSIGNED_ANALYST);

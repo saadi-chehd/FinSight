@@ -66,6 +66,14 @@ public final class MoneyCodec {
         return value;
     }
 
+    public static BigDecimal parseNonNegative(String text) {
+        BigDecimal value = parseExact(text);
+        if (value.signum() < 0) {
+            throw new IllegalArgumentException("Amount must not be negative");
+        }
+        return value;
+    }
+
     public static String currency(String currency) {
         if (currency == null || !SUPPORTED_CURRENCIES.contains(currency.trim())) {
             throw new IllegalArgumentException("Unsupported currency");

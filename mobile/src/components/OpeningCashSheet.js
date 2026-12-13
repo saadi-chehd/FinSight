@@ -20,6 +20,7 @@ import GlassCard from './GlassCard';
 export function OpeningCashSheet({
   visible,
   sme,
+  canPersist = false,
   initialParams,
   onApply,
   onClear,
@@ -29,6 +30,8 @@ export function OpeningCashSheet({
   const [openingAmount, setOpeningAmount] = useState('');
   const [endDate, setEndDate] = useState('');
   const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const smeCurrency = sme?.currency || initialParams?.currency || 'USD';
   const fs1Preset = getFs1PresetForSme(sme);
@@ -40,6 +43,10 @@ export function OpeningCashSheet({
       setOpeningDate(initialParams.openingDate || '');
       setOpeningAmount(initialParams.openingAmount || '');
       setEndDate(initialParams.endDate || '');
+    } else if (sme?.openingCashDate && sme?.openingCashAmount) {
+      setOpeningDate(sme.openingCashDate);
+      setOpeningAmount(sme.openingCashAmount);
+      setEndDate('');
     } else {
       // Never silently default openingAmount to 0.00
       setOpeningDate('');
@@ -47,7 +54,8 @@ export function OpeningCashSheet({
       setEndDate('');
     }
     setErrors({});
-  }, [visible, initialParams, sme?.id]);
+    setSubmitError(null);
+  }, [visible, initialParams, sme?.id, sme?.openingCashDate, sme?.openingCashAmount]);
 
   const clearFieldError = (field) => {
     setErrors((prev) => {
@@ -58,7 +66,8 @@ export function OpeningCashSheet({
     });
   };
 
-  const handleApply = () => {
+  const handleApply = async (persistOpening = false) => {
+    setSubmitError(null);
     const check = validateOpeningParams({
       openingDate: openingDate.trim(),
       openingAmount: openingAmount.trim(),
@@ -70,7 +79,14 @@ export function OpeningCashSheet({
       return;
     }
     setErrors({});
-    onApply?.(check.normalized);
+    setSaving(true);
+    try {
+      await onApply?.(check.normalized, { persistOpening });
+    } catch (err) {
+      setSubmitError(err?.message || 'Unable to save opening cash balance.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleLoadFs1Preset = () => {
@@ -254,22 +270,28 @@ export function OpeningCashSheet({
               </View>
             </View>
 
+            {submitError ? <Text style={styles.errorText}>{submitError}</Text> : null}
+
             <View style={styles.actionsRow}>
               <TouchableOpacity
                 style={styles.clearButton}
                 onPress={handleClear}
                 activeOpacity={0.8}
+                disabled={saving}
                 accessibilityRole="button"
               >
                 <Text style={styles.clearButtonText}>Clear</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.applyButton}
-                onPress={handleApply}
+                onPress={() => handleApply(canPersist)}
                 activeOpacity={0.85}
+                disabled={saving}
                 accessibilityRole="button"
               >
-                <Text style={styles.applyButtonText}>Apply</Text>
+                <Text style={styles.applyButtonText}>
+                  {saving ? 'Saving…' : canPersist ? 'Save & Apply' : 'Apply'}
+                </Text>
               </TouchableOpacity>
             </View>
           </ScrollView>

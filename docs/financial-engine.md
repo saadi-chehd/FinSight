@@ -9,7 +9,21 @@ The engine runs inside the existing Java backend. The engine requires no schema/
 ```java
 CashFlowReport dailyCashFlow(long smeId, OpeningCash opening, LocalDate endDate);
 InvoiceSummary invoiceSummary(long smeId, LocalDate asOfDate);
+AgingReport agingReport(long smeId, LocalDate asOfDate);
+SummarySnapshot summarySnapshot(long smeId, OpeningCash optionalOpening, LocalDate asOfDate);
 ```
+
+All calculations execute in `REPEATABLE_READ` read-only transactions and accept explicit calendar dates (`asOfDate`, `openingDate`, `endDate`) without calling the server wall clock inside calculation logic. Voided transactions (`voided_at IS NOT NULL`) are automatically excluded from `FinancialReadRepository.movements(...)`, `invoicePayments(...)`, and active summary/aging views while remaining preserved in PostgreSQL for audit.
+
+## Phase 2 Real-SME Lifecycle, Accounting Distinctions & Payment Concurrency
+
+- **Invoice recognition vs. cash movement:** Creating an `INFLOW` (receivable) or `OUTFLOW` (payable) invoice records an obligation with `payment_status = 'UNPAID'` and produces **zero** cash inflow/outflow in daily cash-flow reports.
+- **No double-counting on payment:** Recording a payment via `POST /api/smes/{smeId}/invoices/{invoiceId}/payments` inserts a single linked row in `financial_transactions` (`invoice_id = invoiceId`, type `CUSTOMER_RECEIPT` for `INFLOW` or `SUPPLIER_PAYMENT` for `OUTFLOW`). Because invoice payments live directly in `financial_transactions`, cash flow counts them **once**, while invoice summaries reconcile them against `invoices.amount`.
+- **Concurrent payment safety & deduplication:** `InvoiceManagementService.recordPayment` locks the target `(id, sme_id)` row in `invoices` using `SELECT ... FOR UPDATE`, sums active payments (`voided_at IS NULL`), rejects positive payments exceeding remaining `outstanding` (`409 CONFLICT`), and enforces optional per-SME `idempotencyKey` uniqueness (`transactions_sme_idempotency_uidx` -> `409 CONFLICT`).
+- **Cancellation policy with payment history:** Invoice cancellation (`POST .../cancel`) sets `payment_status = 'CANCELLED'` and `cancelled_at` non-destructively. Cancellation is **rejected with `409 CONFLICT` if active (non-voided) payments exist** so paid cash movements and cancelled invoices never contradict each other; an owner must void existing payments (`POST /api/smes/{smeId}/transactions/{id}/void`) first before cancelling.
+- **Non-destructive transaction voiding:** Voiding marks `voided_at` and `void_reason` without deleting the row. If the voided transaction was linked to an invoice, the invoice row is locked `FOR UPDATE` and its `payment_status` is recalculated atomically (`UNPAID` / `PARTIALLY_PAID` / `PAID`).
+- **AR/AP 5-bucket aging:** `FinancialCalculator.agingReport` groups open non-cancelled receivables and payables (`outstanding > 0`) as of explicit `asOfDate` across: `NOT_YET_DUE` (`dueDate >= asOfDate`), `DAYS_1_30` (1–30 days past due), `DAYS_31_60` (31–60), `DAYS_61_90` (61–90), and `OVER_90` (>90 days).
+- **Real-SME forecast readiness:** Forecasts for real SMEs use solely their own recorded cash history and open invoices (never mixed with synthetic demo data). `GET /api/smes/{smeId}/forecast/readiness` reports exact available history days vs. the chosen model's minimum history requirement (`naive`: `maxH + 20`, `drift_calendar`/`ridge_lag_calendar`: `maxH + 79`, `CM2`: `max(90, 58 + maxH) + maxH + 19`) and warns honestly when history is insufficient rather than fabricating predictions.
 
 Inputs/results are nested records/enums in `FinancialModels`. `FinancialReadRepository` retrieves SME-scoped rows through JDBC; `FinancialCalculator` performs pure, independently testable BigDecimal arithmetic. Each service call runs in a read-only PostgreSQL REPEATABLE READ transaction, keeping its currency, invoice, and movement reads in one consistent snapshot. Separate calls are separate snapshots.
 

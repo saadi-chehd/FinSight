@@ -42,11 +42,42 @@ public class SmeAuthorizationService {
     }
 
     public List<SmeSummary> findAccessibleSmes(UserProfile user) {
+        return findAccessibleSmes(user, false);
+    }
+
+    public List<SmeSummary> findAccessibleSmes(UserProfile user, boolean includeArchived) {
         String requiredRelationship = relationshipRoleFor(user);
         if (AuthService.isDemoEmail(user.email())) {
-            return userSmeRepository.findAccessibleSyntheticSmes(user.id(), requiredRelationship);
+            return userSmeRepository.findAccessibleSyntheticSmes(user.id(), requiredRelationship, includeArchived);
         }
-        return userSmeRepository.findAccessibleSmes(user.id(), requiredRelationship);
+        return userSmeRepository.findAccessibleSmes(user.id(), requiredRelationship, includeArchived);
+    }
+
+    public void requireSmeCreationAccess(UserProfile user) {
+        if (!"SME_OWNER".equals(user.role())) {
+            log.warn("Denied SME creation to non-owner userId={} role={}", user.id(), user.role());
+            throw new AccessDeniedException("Only registered SME owners may create SMEs");
+        }
+        if (AuthService.isDemoEmail(user.email())) {
+            log.warn("Denied SME creation for read-only demo session userId={}", user.id());
+            throw new AccessDeniedException("Demo sessions are read-only and cannot create SMEs");
+        }
+    }
+
+    public void requireSmeWriteAccess(UserProfile user, long smeId) {
+        validatePositiveSmeId(smeId);
+        if (!"SME_OWNER".equals(user.role())) {
+            log.warn("Denied SME write access to non-owner userId={} role={} smeId={}", user.id(), user.role(), smeId);
+            throw new AccessDeniedException("Only owning SME owners may modify SME financial records");
+        }
+        if (AuthService.isDemoEmail(user.email())) {
+            log.warn("Denied SME write access for read-only demo session userId={} smeId={}", user.id(), smeId);
+            throw new AccessDeniedException("Demo sessions are read-only and cannot modify SME records");
+        }
+        if (!userSmeRepository.hasRealOwnerAccess(user.id(), smeId)) {
+            log.warn("Denied SME write access userId={} smeId={}", user.id(), smeId);
+            throw new AccessDeniedException("You do not have write access to this SME");
+        }
     }
 
     public void requireSmeReadAccess(UserProfile user, long smeId) {

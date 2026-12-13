@@ -137,7 +137,7 @@ Request body:
 }
 ```
 - **Disabled by default (`auth.demo-enabled=false`)**, returning HTTP `403 DEMO_AUTH_DISABLED`.
-- When explicitly enabled (`AUTH_DEMO_ENABLED=true`), issues a short-lived session (default 30 minutes) for `sme@finsight.local` or `analyst@bankpilot.local` scoped **strictly** to synthetic `SYNTHETIC FS1-%` SMEs with read-only scenario access.
+- When explicitly enabled (`AUTH_DEMO_ENABLED=true`), issues a short-lived session (default 30 minutes) for `sme@finsight.local` or `analyst@bankpilot.local` scoped **strictly** to immutable `is_synthetic = TRUE` SMEs with read-only scenario access.
 
 ### Current User
 `GET /api/auth/me`
@@ -168,7 +168,8 @@ Returns only the SMEs explicitly assigned to the authenticated user via `user_sm
     "id": 1,
     "name": "Acme Bakery LLC",
     "currency": "USD",
-    "createdAt": "2026-10-18T12:00:00Z"
+    "createdAt": "2026-10-18T12:00:00Z",
+    "isSynthetic": false
   }
 ]
 ```
@@ -551,3 +552,38 @@ HTTP 200 response JSON:
 ```
 
 HTTP 422 is returned on missing calendar days, duplicate or non-ascending dates, fractional minor units, invalid currencies, duplicate or out-of-range horizons, unsupported model names, invalid `open_invoices` entries (or missing `open_invoices` for `invoice_aware_ml`), or insufficient history.
+
+---
+
+## Phase 2 Real SME, Invoice, Payment, Transaction, Aging & Summary Endpoints
+
+All write endpoints require an authenticated non-demo `SME_OWNER` who holds `OWNER` access on the target non-synthetic SME (`401` if unauthenticated; `403` for `BANK_ANALYST`, demo sessions, non-owners, or synthetic SMEs). Operational writes (`PATCH` SME, `PUT` opening balance, invoices, payments, transactions) return `409 CONFLICT` on archived SMEs.
+
+### SME Management & Audited Opening Balance
+- `POST /api/smes` (`201 Created`): `{ "name", "currency", "openingCashDate?", "openingCashAmount?", "openingBalanceNote?" }` -> creates real SME (`isSynthetic: false`), links authenticated user as `OWNER` in `user_smes`, and records initial `sme_opening_balance_audit` entry if opening balance is supplied.
+- `GET /api/smes?includeArchived=false` (`200 OK`): lists authorized SMEs (`SmeSummary` includes `isSynthetic`, `archivedAt`, `openingCashDate`, `openingCashAmount`, `openingCashUpdatedAt`).
+- `GET /api/smes/{smeId}` (`200 OK`): returns authorized `SmeSummary`.
+- `PATCH /api/smes/{smeId}` (`200 OK`): `{ "name?", "currency?" }` (currency locked with `409 CONFLICT` once financial/opening records exist).
+- `POST /api/smes/{smeId}/archive` (`200 OK`): non-destructive soft archive setting `archivedAt`.
+- `PUT /api/smes/{smeId}/opening-balance` (`200 OK`): `{ "openingDate", "openingAmount", "currency?", "note?" }` updates persisted opening cash and inserts immutable `sme_opening_balance_audit` record.
+- `GET /api/smes/{smeId}/opening-balance/audit` (`200 OK`): returns audit entries newest-first.
+
+### Invoices & Concurrent-Safe Payments
+- `POST /api/smes/{smeId}/invoices` (`201 Created`): `{ "reference", "direction", "counterparty?", "issueDate", "dueDate", "currency?", "subtotal?", "taxAmount?", "amount?", "notes?" }` -> always creates `UNPAID` with zero cash change (`409` on duplicate SME reference; `400` on invalid dates/amounts/currency mismatch).
+- `GET /api/smes/{smeId}/invoices` (`200 OK`): paginated list supporting `direction`, `status` (`UNPAID|PARTIALLY_PAID|PAID|CANCELLED`), `overdueOnly` (`asOfDate` required when `true`), `asOfDate`, `search`, `page` (default `0`), `size` (default `25`, max `100`).
+- `GET /api/smes/{smeId}/invoices/{invoiceId}?asOfDate=...` (`200 OK`): single invoice detail + linked payments (`404` if missing or owned by another SME).
+- `PATCH /api/smes/{smeId}/invoices/{invoiceId}` (`200 OK`): edits permitted fields; rejects edits to cancelled invoices or reducing total below `paidToDate` (`409`).
+- `POST /api/smes/{smeId}/invoices/{invoiceId}/cancel` (`200 OK`): non-destructive cancellation (`409` if already cancelled or if active payments exist — void payments first).
+- `POST /api/smes/{smeId}/invoices/{invoiceId}/payments` (`201 Created`): `{ "bookedDate", "amount", "currency?", "description?", "idempotencyKey?" }`. Acquires `SELECT ... FOR UPDATE` on invoice, rejects currency mismatch (`400`), rejects overpayment / duplicate `idempotencyKey` / paid or cancelled invoice (`409`), inserts linked `financial_transactions` row, and updates `invoices.payment_status` atomically.
+
+### Transactions Management & Filtering
+- `POST /api/smes/{smeId}/transactions` (`201 Created`): `{ "bookedDate", "direction", "transactionType", "amount", "currency?", "description?", "idempotencyKey?" }` creates standalone unlinked transaction (`409` on duplicate `idempotencyKey`).
+- `GET /api/smes/{smeId}/transactions`: supports `from`, `to`, `direction`, `transactionType`, `includeVoided` (default `false`), and optional `page` + `size` (`1..200`).
+- `PATCH /api/smes/{smeId}/transactions/{transactionId}` (`200 OK`): edits unvoided standalone transactions (`409` if voided or linked to an invoice).
+- `POST /api/smes/{smeId}/transactions/{transactionId}/void` (`200 OK`): `{ "reason?" }` sets `voidedAt` non-destructively and atomically recalculates linked invoice `payment_status`.
+
+### AR/AP Aging, Summary & Forecast Readiness
+- `GET /api/smes/{smeId}/aging?asOfDate=YYYY-MM-DD` (`200 OK`): 5-bucket open AR/AP aging (`NOT_YET_DUE`, `DAYS_1_30`, `DAYS_31_60`, `DAYS_61_90`, `OVER_90`).
+- `GET /api/smes/{smeId}/summary?asOfDate=YYYY-MM-DD` (`200 OK`): optional explicit `openingDate`/`openingAmount`/`currency` or persisted SME opening cash; returns consistent snapshot of cash balance, flows, liquidity warning count, AR/AP totals, overdue balances, and aging buckets (`cashFlowAvailable: false` with `null` balance when no opening cash is configured).
+- `GET /api/smes/{smeId}/forecast`: `openingDate`, `openingAmount`, `currency` are optional when SME has persisted opening cash (still required together if supplied).
+- `GET /api/smes/{smeId}/forecast/readiness?endDate=YYYY-MM-DD&openingDate?...&model?...&horizons?...` (`200 OK`): reports `availableHistoryDays`, `recordedTransactionCount`, `minimumHistoryDaysRequired`, `ready`, `maxSupportedHorizon`, `recommendedModel`, and plain-language `guidance`.
