@@ -9,6 +9,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -69,6 +70,21 @@ public class TransactionManagementRepository {
             .param("idempotencyKey", idempotencyKey)
             .query(TransactionManagementRepository::mapView)
             .single();
+    }
+
+    public Optional<Long> findInvoiceIdForTransaction(long smeId, long transactionId) {
+        TransactionInvoiceRef ref = jdbc.sql("""
+            SELECT invoice_id
+            FROM financial_transactions
+            WHERE id = :transactionId
+              AND sme_id = :smeId
+            """)
+            .param("transactionId", transactionId)
+            .param("smeId", smeId)
+            .query((rs, row) -> new TransactionInvoiceRef(rs.getObject("invoice_id", Long.class)))
+            .optional()
+            .orElseThrow(() -> new ResourceNotFoundException("Transaction not found for SME"));
+        return Optional.ofNullable(ref.invoiceId());
     }
 
     public LockedTransaction lockTransactionForUpdate(long smeId, long transactionId) {
@@ -161,6 +177,8 @@ public class TransactionManagementRepository {
             rs.getString("void_reason")
         );
     }
+
+    private record TransactionInvoiceRef(Long invoiceId) { }
 
     public record LockedTransaction(
         long id,

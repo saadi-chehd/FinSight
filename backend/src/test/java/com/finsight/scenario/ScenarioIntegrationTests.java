@@ -485,4 +485,99 @@ class ScenarioIntegrationTests extends PostgresTestSupport {
         JsonNode node = objectMapper.readTree(body);
         return node.get("id").asLong();
     }
+
+    @Test
+    void rejectsScenarioMutationsForArchivedSyntheticAndUnauthorizedUsers() throws Exception {
+        long scenarioId = createScenarioAndGetId("""
+            {"name":"Pre-archive Baseline","kind":"BASELINE","inputs":[]}
+            """);
+
+        String otherOwnerEmail = "scenario-unauth-" + UUID.randomUUID() + "@test.local";
+        String analystEmail = "scenario-analyst-" + UUID.randomUUID() + "@test.local";
+        String syntheticOwnerEmail = "scenario-synth-owner-" + UUID.randomUUID() + "@test.local";
+        TestPrincipal otherOwner = createUserAndToken(otherOwnerEmail, "Unrelated Owner", "SME_OWNER");
+        TestPrincipal analyst = createUserAndToken(analystEmail, "Assigned Analyst", "BANK_ANALYST");
+        TestPrincipal syntheticAssignedOwner = createUserAndToken(syntheticOwnerEmail, "Synthetic Link Owner", "SME_OWNER");
+        assignSme(analyst.profile().id(), sme, UserSmeRepository.ROLE_ASSIGNED_ANALYST);
+
+        Long syntheticSmeId = jdbc.queryForObject(
+            "INSERT INTO smes(name, currency, is_synthetic) VALUES (?, 'USD', TRUE) RETURNING id",
+            Long.class,
+            "SYNTHETIC FS1-SCENARIO-" + UUID.randomUUID()
+        );
+        assignSme(syntheticAssignedOwner.profile().id(), syntheticSmeId, UserSmeRepository.ROLE_OWNER);
+        Long syntheticScenarioId = jdbc.queryForObject(
+            "INSERT INTO scenarios(sme_id, name, kind) VALUES (?, 'Synthetic Baseline', 'BASELINE') RETURNING id",
+            Long.class,
+            syntheticSmeId
+        );
+
+        try {
+            // Unauthorized SME owner -> 403
+            mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                    .header(HttpHeaders.AUTHORIZATION, otherOwner.authorizationHeader())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name":"Intruder","kind":"BASELINE","inputs":[]}
+                        """))
+                .andExpect(status().isForbidden());
+            mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, scenarioId)
+                    .header(HttpHeaders.AUTHORIZATION, otherOwner.authorizationHeader()))
+                .andExpect(status().isForbidden());
+
+            // Assigned BANK_ANALYST cannot mutate scenarios -> 403
+            mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                    .header(HttpHeaders.AUTHORIZATION, analyst.authorizationHeader())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name":"Analyst Edit","kind":"BASELINE","inputs":[]}
+                        """))
+                .andExpect(status().isForbidden());
+            mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, scenarioId)
+                    .header(HttpHeaders.AUTHORIZATION, analyst.authorizationHeader()))
+                .andExpect(status().isForbidden());
+
+            // Synthetic SME cannot be mutated even if a user_smes OWNER link exists -> 403
+            mockMvc.perform(post("/api/smes/{smeId}/scenarios", syntheticSmeId)
+                    .header(HttpHeaders.AUTHORIZATION, syntheticAssignedOwner.authorizationHeader())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name":"Mutate Synthetic","kind":"BASELINE","inputs":[]}
+                        """))
+                .andExpect(status().isForbidden());
+            mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", syntheticSmeId, syntheticScenarioId)
+                    .header(HttpHeaders.AUTHORIZATION, syntheticAssignedOwner.authorizationHeader()))
+                .andExpect(status().isForbidden());
+
+            // Archived SME rejects scenario create and delete with 409 Conflict
+            mockMvc.perform(post("/api/smes/{smeId}/archive", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.archivedAt").isNotEmpty());
+
+            mockMvc.perform(post("/api/smes/{smeId}/scenarios", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name":"After Archive","kind":"BASELINE","inputs":[]}
+                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message", containsString("Archived SME")));
+
+            mockMvc.perform(delete("/api/smes/{smeId}/scenarios/{scenarioId}", sme, scenarioId)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message", containsString("Archived SME")));
+
+            // Scenario was preserved intact
+            mockMvc.perform(get("/api/smes/{smeId}/scenarios", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + scenarioId + ")]", hasSize(1)));
+        } finally {
+            deleteUsersByEmails(List.of(otherOwnerEmail, analystEmail, syntheticOwnerEmail));
+            jdbc.update("DELETE FROM scenarios WHERE sme_id = ?", syntheticSmeId);
+            jdbc.update("DELETE FROM smes WHERE id = ?", syntheticSmeId);
+        }
+    }
 }

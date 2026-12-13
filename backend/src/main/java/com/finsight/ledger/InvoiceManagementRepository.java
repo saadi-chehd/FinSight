@@ -253,38 +253,59 @@ public class InvoiceManagementRepository {
     }
 
     public InvoiceRecordView findInvoice(long smeId, long invoiceId, LocalDate asOfDate) {
-        return jdbc.sql("""
+        String paidFilter = asOfDate != null
+            ? "WHERE t.voided_at IS NULL AND t.booked_date <= :asOfDate"
+            : "WHERE t.voided_at IS NULL";
+        String issueClause = asOfDate != null
+            ? "\n  AND i.issue_date <= :asOfDate"
+            : "";
+        JdbcClient.StatementSpec spec = jdbc.sql("""
             SELECT i.id, i.sme_id, i.reference, i.direction, i.counterparty,
                    i.issue_date, i.due_date, i.currency,
                    COALESCE(i.subtotal, i.amount - i.tax_amount) AS subtotal,
                    i.tax_amount, i.amount AS total_amount, i.payment_status AS recorded_status,
                    i.notes, i.cancelled_at, i.created_at, i.updated_at,
-                   COALESCE(SUM(t.amount) FILTER (WHERE t.voided_at IS NULL), 0.00) AS paid_to_date
+                   COALESCE(SUM(t.amount) FILTER (%s), 0.00) AS paid_to_date
             FROM invoices i
             LEFT JOIN financial_transactions t
                    ON t.invoice_id = i.id AND t.sme_id = i.sme_id
             WHERE i.sme_id = :smeId
-              AND i.id = :invoiceId
+              AND i.id = :invoiceId%s
             GROUP BY i.id
-            """)
+            """.formatted(paidFilter, issueClause))
             .param("smeId", smeId)
-            .param("invoiceId", invoiceId)
+            .param("invoiceId", invoiceId);
+        if (asOfDate != null) {
+            spec = spec.param("asOfDate", asOfDate);
+        }
+        return spec
             .query((rs, row) -> mapInvoiceRecord(rs, asOfDate))
             .optional()
             .orElseThrow(() -> new ResourceNotFoundException("Invoice not found for SME"));
     }
 
     public List<TransactionView> listPaymentsForInvoice(long smeId, long invoiceId) {
-        return jdbc.sql("""
+        return listPaymentsForInvoice(smeId, invoiceId, null);
+    }
+
+    public List<TransactionView> listPaymentsForInvoice(long smeId, long invoiceId, LocalDate asOfDate) {
+        String bookedClause = asOfDate != null
+            ? "\n  AND booked_date <= :asOfDate"
+            : "";
+        JdbcClient.StatementSpec spec = jdbc.sql("""
             SELECT id, invoice_id, booked_date, currency, direction, transaction_type,
                    amount, description, voided_at, void_reason
             FROM financial_transactions
             WHERE sme_id = :smeId
-              AND invoice_id = :invoiceId
+              AND invoice_id = :invoiceId%s
             ORDER BY booked_date, id
-            """)
+            """.formatted(bookedClause))
             .param("smeId", smeId)
-            .param("invoiceId", invoiceId)
+            .param("invoiceId", invoiceId);
+        if (asOfDate != null) {
+            spec = spec.param("asOfDate", asOfDate);
+        }
+        return spec
             .query((rs, row) -> new TransactionView(
                 rs.getLong("id"),
                 rs.getObject("invoice_id", Long.class),
@@ -325,6 +346,13 @@ public class InvoiceManagementRepository {
             filterWhere.append(" AND (reference ILIKE :searchPattern OR COALESCE(counterparty, '') ILIKE :searchPattern)");
         }
 
+        String paidFilter = asOfDate != null
+            ? "WHERE t.voided_at IS NULL AND t.booked_date <= :asOfDate"
+            : "WHERE t.voided_at IS NULL";
+        String issueClause = asOfDate != null
+            ? "\n  AND i.issue_date <= :asOfDate"
+            : "";
+
         String baseCte = """
             WITH invoice_paid AS (
                 SELECT i.id, i.sme_id, i.reference, i.direction, i.counterparty,
@@ -333,11 +361,11 @@ public class InvoiceManagementRepository {
                        i.tax_amount, i.amount AS total_amount,
                        i.payment_status AS recorded_status,
                        i.notes, i.cancelled_at, i.created_at, i.updated_at,
-                       COALESCE(SUM(t.amount) FILTER (WHERE t.voided_at IS NULL), 0.00) AS paid_to_date
+                       COALESCE(SUM(t.amount) FILTER (%s), 0.00) AS paid_to_date
                 FROM invoices i
                 LEFT JOIN financial_transactions t
                        ON t.invoice_id = i.id AND t.sme_id = i.sme_id
-                WHERE i.sme_id = :smeId
+                WHERE i.sme_id = :smeId%s
                 GROUP BY i.id
             ),
             enriched AS (
@@ -350,18 +378,18 @@ public class InvoiceManagementRepository {
                        END AS effective_status
                 FROM invoice_paid
             )
-            """;
+            """.formatted(paidFilter, issueClause);
 
         String countSql = baseCte + "SELECT COUNT(*) FROM enriched" + filterWhere;
         long totalElements = bindFilterParams(
-            jdbc.sql(countSql), smeId, direction, status, overdueOnly ? asOfDate : null, search
+            jdbc.sql(countSql), smeId, direction, status, asOfDate, search
         ).query(Long.class).single();
 
         String pageSql = baseCte
             + "SELECT * FROM enriched" + filterWhere
             + " ORDER BY issue_date DESC, id DESC LIMIT :limit OFFSET :offset";
         List<InvoiceRecordView> items = bindFilterParams(
-            jdbc.sql(pageSql), smeId, direction, status, overdueOnly ? asOfDate : null, search
+            jdbc.sql(pageSql), smeId, direction, status, asOfDate, search
         )
             .param("limit", size)
             .param("offset", (long) page * size)
@@ -377,7 +405,7 @@ public class InvoiceManagementRepository {
         long smeId,
         Direction direction,
         PaymentStatus status,
-        LocalDate overdueAsOfDate,
+        LocalDate asOfDate,
         String search
     ) {
         JdbcClient.StatementSpec bound = spec.param("smeId", smeId);
@@ -387,8 +415,8 @@ public class InvoiceManagementRepository {
         if (status != null) {
             bound = bound.param("status", status.name());
         }
-        if (overdueAsOfDate != null) {
-            bound = bound.param("asOfDate", overdueAsOfDate);
+        if (asOfDate != null) {
+            bound = bound.param("asOfDate", asOfDate);
         }
         if (search != null && !search.isBlank()) {
             bound = bound.param("searchPattern", "%" + escapeLike(search.trim()) + "%");

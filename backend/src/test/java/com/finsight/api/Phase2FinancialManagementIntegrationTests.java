@@ -551,6 +551,217 @@ class Phase2FinancialManagementIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$.guidance").value(org.hamcrest.Matchers.containsString("Insufficient history")));
     }
 
+    @Test
+    void historicalInvoiceListAndDetailMatchSummaryAndAgingAtAsOfDate() throws Exception {
+        long smeId = createSmeViaApi(ownerA, "Historical Cutoff SME", "USD", "2026-01-01", "1000.00");
+
+        long historicalInvoiceId = createInvoiceViaApi(
+            ownerA,
+            smeId,
+            "INV-HIST-1",
+            "INFLOW",
+            "Alpha Client",
+            "2026-01-10",
+            "2026-01-20",
+            "100.00",
+            "0.00",
+            "100.00"
+        );
+        long futureInvoiceId = createInvoiceViaApi(
+            ownerA,
+            smeId,
+            "INV-HIST-FUTURE",
+            "INFLOW",
+            "Beta Client",
+            "2026-02-12",
+            "2026-02-20",
+            "250.00",
+            "0.00",
+            "250.00"
+        );
+
+        // Partial payment before cutoff (2026-01-25) and final settlement after cutoff (2026-02-15)
+        mockMvc.perform(post("/api/smes/{id}/invoices/{invoiceId}/payments", smeId, historicalInvoiceId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"bookedDate":"2026-01-25","amount":"40.00","idempotencyKey":"hist-pay-1"}
+                    """))
+            .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/smes/{id}/invoices/{invoiceId}/payments", smeId, historicalInvoiceId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"bookedDate":"2026-02-15","amount":"60.00","idempotencyKey":"hist-pay-2"}
+                    """))
+            .andExpect(status().isCreated());
+
+        String cutoff = "2026-02-01";
+
+        // List with asOfDate excludes future invoice and ignores payment booked after cutoff
+        mockMvc.perform(get("/api/smes/{id}/invoices", smeId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .param("asOfDate", cutoff))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.items[0].id").value(historicalInvoiceId))
+            .andExpect(jsonPath("$.items[0].paidToDate").value("40.00"))
+            .andExpect(jsonPath("$.items[0].outstanding").value("60.00"))
+            .andExpect(jsonPath("$.items[0].effectiveStatus").value("PARTIALLY_PAID"))
+            .andExpect(jsonPath("$.items[0].overdue").value(true));
+
+        // Status & overdue filters also evaluate as-of cutoff
+        mockMvc.perform(get("/api/smes/{id}/invoices", smeId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .param("asOfDate", cutoff)
+                .param("overdueOnly", "true"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.items[0].id").value(historicalInvoiceId));
+
+        mockMvc.perform(get("/api/smes/{id}/invoices", smeId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .param("asOfDate", cutoff)
+                .param("status", "PAID"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(0));
+
+        // Detail endpoint with asOfDate agrees with list and hides post-cutoff invoice
+        mockMvc.perform(get("/api/smes/{id}/invoices/{invoiceId}", smeId, historicalInvoiceId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .param("asOfDate", cutoff))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.invoice.paidToDate").value("40.00"))
+            .andExpect(jsonPath("$.invoice.outstanding").value("60.00"))
+            .andExpect(jsonPath("$.invoice.effectiveStatus").value("PARTIALLY_PAID"))
+            .andExpect(jsonPath("$.invoice.overdue").value(true))
+            .andExpect(jsonPath("$.payments.length()").value(1))
+            .andExpect(jsonPath("$.payments[0].bookedDate").value("2026-01-25"));
+
+        mockMvc.perform(get("/api/smes/{id}/invoices/{invoiceId}", smeId, futureInvoiceId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .param("asOfDate", cutoff))
+            .andExpect(status().isNotFound());
+
+        // Aging and invoice summary agree on 60.00 open overdue receivable as of 2026-02-01
+        mockMvc.perform(get("/api/smes/{id}/aging", smeId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .param("asOfDate", cutoff))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.receivables.totalOutstanding").value("60.00"))
+            .andExpect(jsonPath("$.receivables.buckets[1].bucket").value("DAYS_1_30"))
+            .andExpect(jsonPath("$.receivables.buckets[1].outstanding").value("60.00"));
+
+        mockMvc.perform(get("/api/smes/{id}/invoices/summary", smeId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                .param("asOfDate", cutoff))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.invoices.length()").value(1))
+            .andExpect(jsonPath("$.invoices[0].id").value(historicalInvoiceId))
+            .andExpect(jsonPath("$.invoices[0].paidToDate").value("40.00"))
+            .andExpect(jsonPath("$.invoices[0].outstanding").value("60.00"))
+            .andExpect(jsonPath("$.invoices[0].effectiveStatus").value("PARTIALLY_PAID"))
+            .andExpect(jsonPath("$.invoices[0].overdue").value(true));
+
+        // Live view without asOfDate sees both invoices and full settlement
+        mockMvc.perform(get("/api/smes/{id}/invoices", smeId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(2));
+
+        mockMvc.perform(get("/api/smes/{id}/invoices/{invoiceId}", smeId, historicalInvoiceId)
+                .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.invoice.paidToDate").value("100.00"))
+            .andExpect(jsonPath("$.invoice.outstanding").value("0.00"))
+            .andExpect(jsonPath("$.invoice.effectiveStatus").value("PAID"))
+            .andExpect(jsonPath("$.payments.length()").value(2));
+    }
+
+    @Test
+    void archiveSmeSerializesWithConcurrentInvoiceCreationWithoutDeadlockOrPostArchiveWrite() throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int iteration = 0; iteration < 5; iteration++) {
+                long smeId = createSmeViaApi(
+                    ownerA, "Archive Race SME " + iteration, "USD", "2026-01-01", "500.00"
+                );
+                CountDownLatch startGate = new CountDownLatch(1);
+                String invoiceBody = """
+                    {
+                      "reference": "INV-RACE-%d",
+                      "direction": "INFLOW",
+                      "counterparty": "Race Client",
+                      "issueDate": "2026-01-10",
+                      "dueDate": "2026-01-20",
+                      "subtotal": "100.00",
+                      "taxAmount": "0.00",
+                      "amount": "100.00"
+                    }
+                    """.formatted(iteration);
+
+                Callable<Integer> archiveCall = () -> {
+                    startGate.await();
+                    return mockMvc.perform(post("/api/smes/{id}/archive", smeId)
+                            .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader()))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+                };
+                Callable<Integer> createInvoiceCall = () -> {
+                    startGate.await();
+                    return mockMvc.perform(post("/api/smes/{id}/invoices", smeId)
+                            .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(invoiceBody))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+                };
+
+                Future<Integer> archiveFuture = executor.submit(archiveCall);
+                Future<Integer> createFuture = executor.submit(createInvoiceCall);
+                startGate.countDown();
+
+                int archiveStatus = archiveFuture.get(10, TimeUnit.SECONDS);
+                int createStatus = createFuture.get(10, TimeUnit.SECONDS);
+
+                assertEquals(200, archiveStatus, "Archive should succeed cleanly");
+                assertTrue(
+                    createStatus == 201 || createStatus == 409,
+                    "Concurrent invoice create must either commit before archive (201) or fail with 409, got "
+                        + createStatus
+                );
+
+                Integer persistedInvoices = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM invoices WHERE sme_id = ?",
+                    Integer.class,
+                    smeId
+                );
+                assertEquals(createStatus == 201 ? 1 : 0, persistedInvoices);
+
+                // Subsequent financial writes must deterministically fail with 409 once archived
+                mockMvc.perform(post("/api/smes/{id}/invoices", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, ownerA.authorizationHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {
+                              "reference": "INV-AFTER-ARCHIVE",
+                              "direction": "INFLOW",
+                              "issueDate": "2026-01-10",
+                              "dueDate": "2026-01-20",
+                              "subtotal": "50.00",
+                              "taxAmount": "0.00",
+                              "amount": "50.00"
+                            }
+                            """))
+                    .andExpect(status().isConflict());
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private long createSmeViaApi(
         TestPrincipal owner,
         String name,
