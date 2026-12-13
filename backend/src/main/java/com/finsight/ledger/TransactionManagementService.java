@@ -3,7 +3,6 @@ package com.finsight.ledger;
 import com.finsight.api.ConflictException;
 import com.finsight.api.FinancialApiModels.SmeSummary;
 import com.finsight.api.FinancialApiModels.TransactionView;
-import com.finsight.api.FinancialApiRepository;
 import com.finsight.api.MoneyCodec;
 import com.finsight.auth.AuthModels.UserProfile;
 import com.finsight.auth.SmeAuthorizationService;
@@ -14,8 +13,10 @@ import com.finsight.ledger.LedgerModels.CreateTransactionRequest;
 import com.finsight.ledger.LedgerModels.UpdateTransactionRequest;
 import com.finsight.ledger.LedgerModels.VoidTransactionRequest;
 import com.finsight.ledger.TransactionManagementRepository.LockedTransaction;
+import com.finsight.sme.SmeManagementRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -33,18 +34,18 @@ public class TransactionManagementService {
 
     private final TransactionManagementRepository repository;
     private final InvoiceManagementRepository invoiceRepository;
-    private final FinancialApiRepository financialApiRepository;
+    private final SmeManagementRepository smeManagementRepository;
     private final SmeAuthorizationService authorizationService;
 
     public TransactionManagementService(
         TransactionManagementRepository repository,
         InvoiceManagementRepository invoiceRepository,
-        FinancialApiRepository financialApiRepository,
+        SmeManagementRepository smeManagementRepository,
         SmeAuthorizationService authorizationService
     ) {
         this.repository = repository;
         this.invoiceRepository = invoiceRepository;
-        this.financialApiRepository = financialApiRepository;
+        this.smeManagementRepository = smeManagementRepository;
         this.authorizationService = authorizationService;
     }
 
@@ -133,6 +134,11 @@ public class TransactionManagementService {
         VoidTransactionRequest request
     ) {
         requireWritableActiveSme(user, smeId);
+        // Enforce global lock order: smes (FOR SHARE) -> invoices (FOR UPDATE) -> financial_transactions (FOR UPDATE).
+        Optional<Long> parentInvoiceId = repository.findInvoiceIdForTransaction(smeId, transactionId);
+        LockedInvoice parentInvoice = parentInvoiceId
+            .map(invoiceId -> invoiceRepository.lockInvoiceForUpdate(smeId, invoiceId))
+            .orElse(null);
         LockedTransaction locked = repository.lockTransactionForUpdate(smeId, transactionId);
         if (locked.voidedAt() != null) {
             throw new ConflictException("Transaction is already voided");
@@ -140,11 +146,6 @@ public class TransactionManagementService {
         String reason = request == null
             ? null
             : normalizeOptionalText(request.reason(), MAX_DESCRIPTION_LENGTH, "Void reason");
-
-        // Lock parent invoice before marking transaction voided so invoice status stays consistent under concurrency.
-        LockedInvoice parentInvoice = locked.invoiceId() != null
-            ? invoiceRepository.lockInvoiceForUpdate(smeId, locked.invoiceId())
-            : null;
 
         TransactionView voided = repository.voidTransaction(smeId, transactionId, reason);
 
@@ -160,7 +161,7 @@ public class TransactionManagementService {
 
     private SmeSummary requireWritableActiveSme(UserProfile user, long smeId) {
         authorizationService.requireSmeWriteAccess(user, smeId);
-        SmeSummary sme = financialApiRepository.findSme(smeId);
+        SmeSummary sme = smeManagementRepository.findSmeForShare(smeId);
         if (sme.isSynthetic()) {
             throw new ConflictException("Synthetic demo SMEs cannot be modified");
         }

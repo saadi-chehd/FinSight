@@ -63,6 +63,20 @@ public class SmeManagementRepository {
             .orElseThrow(() -> new ResourceNotFoundException("Unknown SME"));
     }
 
+    public SmeSummary findSmeForShare(long smeId) {
+        return jdbc.sql("""
+            SELECT id, name, currency, created_at, is_synthetic, archived_at,
+                   opening_cash_date, opening_cash_amount, opening_cash_updated_at
+            FROM smes
+            WHERE id = :smeId
+            FOR SHARE
+            """)
+            .param("smeId", smeId)
+            .query(SmeManagementRepository::mapSme)
+            .optional()
+            .orElseThrow(() -> new ResourceNotFoundException("Unknown SME"));
+    }
+
     public boolean hasFinancialRecords(long smeId) {
         Integer found = jdbc.sql("""
             SELECT CASE

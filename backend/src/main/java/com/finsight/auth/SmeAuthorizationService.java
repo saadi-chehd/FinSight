@@ -102,9 +102,9 @@ public class SmeAuthorizationService {
             log.warn("Denied scenario mutation for read-only demo session userId={} smeId={}", user.id(), smeId);
             throw new AccessDeniedException("Demo sessions are read-only and cannot modify scenarios");
         }
-        if (!userSmeRepository.hasAccess(user.id(), smeId, UserSmeRepository.ROLE_OWNER)) {
-            log.warn("Denied cross-tenant scenario mutation userId={} smeId={}", user.id(), smeId);
-            throw new AccessDeniedException("You do not have access to this SME");
+        if (!userSmeRepository.hasRealOwnerAccess(user.id(), smeId)) {
+            log.warn("Denied cross-tenant or synthetic scenario mutation userId={} smeId={}", user.id(), smeId);
+            throw new AccessDeniedException("You do not have write access to this SME");
         }
     }
 

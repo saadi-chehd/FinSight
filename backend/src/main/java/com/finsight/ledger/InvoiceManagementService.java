@@ -17,6 +17,7 @@ import com.finsight.ledger.LedgerModels.InvoiceRecordView;
 import com.finsight.ledger.LedgerModels.PagedInvoicesResponse;
 import com.finsight.ledger.LedgerModels.RecordPaymentRequest;
 import com.finsight.ledger.LedgerModels.UpdateInvoiceRequest;
+import com.finsight.sme.SmeManagementRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -36,15 +37,18 @@ public class InvoiceManagementService {
 
     private final InvoiceManagementRepository repository;
     private final FinancialApiRepository financialApiRepository;
+    private final SmeManagementRepository smeManagementRepository;
     private final SmeAuthorizationService authorizationService;
 
     public InvoiceManagementService(
         InvoiceManagementRepository repository,
         FinancialApiRepository financialApiRepository,
+        SmeManagementRepository smeManagementRepository,
         SmeAuthorizationService authorizationService
     ) {
         this.repository = repository;
         this.financialApiRepository = financialApiRepository;
+        this.smeManagementRepository = smeManagementRepository;
         this.authorizationService = authorizationService;
     }
 
@@ -124,7 +128,7 @@ public class InvoiceManagementService {
     public InvoiceDetailResponse getInvoice(UserProfile user, long smeId, long invoiceId, LocalDate asOfDate) {
         authorizationService.requireSmeReadAccess(user, smeId);
         InvoiceRecordView invoice = repository.findInvoice(smeId, invoiceId, asOfDate);
-        List<TransactionView> payments = repository.listPaymentsForInvoice(smeId, invoiceId);
+        List<TransactionView> payments = repository.listPaymentsForInvoice(smeId, invoiceId, asOfDate);
         return new InvoiceDetailResponse(invoice, payments);
     }
 
@@ -292,7 +296,7 @@ public class InvoiceManagementService {
 
     private SmeSummary requireWritableActiveSme(UserProfile user, long smeId) {
         authorizationService.requireSmeWriteAccess(user, smeId);
-        SmeSummary sme = financialApiRepository.findSme(smeId);
+        SmeSummary sme = smeManagementRepository.findSmeForShare(smeId);
         if (sme.isSynthetic()) {
             throw new ConflictException("Synthetic demo SMEs cannot be modified");
         }
