@@ -68,11 +68,17 @@ export function BankPilotCopilotCard({
     }
 
     const userMsg = {
-      id: `user-${Date.now()}`,
+      id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       role: 'user',
       content: trimmed,
     };
-    const nextMessages = [...messages, userMsg];
+    const priorInput = input;
+    const requestMessages = [
+      ...messages
+        .filter((msg) => msg?.role === 'user' && msg?.content)
+        .map((msg) => ({ role: 'user', content: msg.content })),
+      { role: 'user', content: trimmed },
+    ].slice(-10);
 
     onUpdateState(sme.id, (prev) => ({
       ...(prev || EMPTY_COPILOT_STATE),
@@ -97,13 +103,13 @@ export function BankPilotCopilotCard({
           currency: params.currency,
           endDate: params.endDate,
           model: selectedModel,
-          messages: nextMessages.map(({ role, content }) => ({ role, content })),
+          messages: requestMessages,
         },
         controller.signal,
       );
 
       const assistantMsg = {
-        id: `assistant-${Date.now()}`,
+        id: `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         role: 'assistant',
         content: response?.reply || 'No response returned.',
         recommendedNextSteps: Array.isArray(response?.recommendedNextSteps)
@@ -124,12 +130,16 @@ export function BankPilotCopilotCard({
       if (err?.name === 'AbortError') {
         onUpdateState(sme.id, (prev) => ({
           ...(prev || EMPTY_COPILOT_STATE),
+          messages: (prev?.messages || []).filter((m) => m.id !== userMsg.id),
           loading: false,
         }));
         return;
       }
+      // Roll back optimistic user bubble on failure and restore unsent prompt so retry stays clean.
       onUpdateState(sme.id, (prev) => ({
         ...(prev || EMPTY_COPILOT_STATE),
+        messages: (prev?.messages || []).filter((m) => m.id !== userMsg.id),
+        input: prev?.input ? prev.input : priorInput || trimmed,
         loading: false,
         error: err,
       }));
@@ -313,6 +323,7 @@ export function BankPilotCopilotCard({
             }))
           }
           editable={Boolean(params) && !loading}
+          maxLength={2000}
           placeholder="Ask about ledger evidence, aging, or forecast..."
           placeholderTextColor={COLORS.textCents}
           returnKeyType="send"

@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../App';
-import { clearAuthToken, getAuthToken } from '../api/finsightApi';
+import { clearAuthToken, getAuthToken, setAuthToken } from '../api/finsightApi';
 
 const SAMPLE_SMES = [
   {
@@ -28,7 +28,7 @@ function createAuthFlowFetchMock() {
               expiresAt: '2026-12-31T23:59:59Z',
               user: {
                 id: 102,
-                email: 'analyst-demo@finsight.local',
+                email: 'analyst@bankpilot.local',
                 fullName: 'Demo BankPilot Analyst',
                 role: 'BANK_ANALYST',
               },
@@ -44,7 +44,7 @@ function createAuthFlowFetchMock() {
             expiresAt: '2026-12-31T23:59:59Z',
             user: {
               id: 101,
-              email: 'owner-demo@finsight.local',
+              email: 'sme@finsight.local',
               fullName: 'Demo SME Owner',
               role: 'SME_OWNER',
             },
@@ -64,7 +64,7 @@ function createAuthFlowFetchMock() {
               id: 201,
               email: body.email,
               fullName: body.fullName,
-              role: body.role,
+              role: 'SME_OWNER',
             },
           }),
       };
@@ -185,6 +185,8 @@ describe('Welcome & Authentication End-to-End Flows', () => {
     const smeSelect = await screen.findByLabelText(/Selected SME/i);
     await waitFor(() => expect(smeSelect.value).toBe('1'));
     expect(screen.getByRole('tab', { name: /Cash Flow & Forecast/i })).toBeInTheDocument();
+    // SME_OWNER must NOT see BankPilot navigation
+    expect(screen.queryByRole('button', { name: /BankPilot Review/i })).not.toBeInTheDocument();
 
     // 4. Sign Out -> returns to WelcomePage and clears token
     fireEvent.click(screen.getByRole('button', { name: /Sign Out/i }));
@@ -201,10 +203,11 @@ describe('Welcome & Authentication End-to-End Flows', () => {
     const analystPill = await screen.findByLabelText('Signed-in user');
     expect(within(analystPill).getByText('Demo BankPilot Analyst')).toBeInTheDocument();
     expect(within(analystPill).getByText('BankPilot Analyst')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /BankPilot Review/i })).toBeInTheDocument();
     expect(await screen.findByText(/Human-Governed Financial Review Boundary/i)).toBeInTheDocument();
   });
 
-  it('validates Register fields client-side before submitting and creates an account on valid input', async () => {
+  it('validates Register fields client-side, hides privileged BANK_ANALYST option, and creates an SME_OWNER account', async () => {
     const fetchMock = createAuthFlowFetchMock();
     vi.stubGlobal('fetch', fetchMock);
 
@@ -213,6 +216,7 @@ describe('Welcome & Authentication End-to-End Flows', () => {
     // Open Register via Get Started
     fireEvent.click(screen.getByRole('button', { name: /^Get Started$/i }));
     expect(screen.getByRole('heading', { name: /Create your account/i })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /BankPilot Analyst/i })).not.toBeInTheDocument();
 
     // Submit empty form -> client validation blocks /api/auth/register
     fireEvent.click(screen.getByRole('button', { name: /^Create Account$/i }));
@@ -227,19 +231,87 @@ describe('Welcome & Authentication End-to-End Flows', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Create Account$/i }));
 
     expect(screen.getByText(/Enter a valid email address\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Password must be at least 8 characters\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Password must be between 8 and 72 bytes\./i)).toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([u]) => String(u) === '/api/auth/register')).toHaveLength(0);
 
-    // Fix inputs, select BankPilot Analyst role, and submit
-    fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: 'jordan@bank.org' } });
+    // Fix inputs and submit -> registers strictly as SME_OWNER
+    fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: 'jordan@bakery.org' } });
     fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'securepass99' } });
-    fireEvent.click(screen.getByRole('radio', { name: /BankPilot Analyst/i }));
     fireEvent.click(screen.getByRole('button', { name: /^Create Account$/i }));
 
     const userPill = await screen.findByLabelText('Signed-in user');
     expect(within(userPill).getByText('Jordan Taylor')).toBeInTheDocument();
-    expect(within(userPill).getByText('BankPilot Analyst')).toBeInTheDocument();
+    expect(within(userPill).getByText('SME Owner')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /BankPilot Review/i })).not.toBeInTheDocument();
     expect(getAuthToken()).toBe('registered-token-1');
+
+    const registerCall = fetchMock.mock.calls.find(([u]) => String(u) === '/api/auth/register');
+    expect(JSON.parse(registerCall[1].body).role).toBe('SME_OWNER');
+  });
+
+  it('redirects to AuthPage with expired-session notice on 401 and preserves session on 403', async () => {
+    setAuthToken('active-owner-token');
+    const fetchMock = vi.fn(async (url) => {
+      const path = String(url);
+      if (path === '/api/auth/me') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              user: { id: 101, email: 'owner@bakery.com', fullName: 'Owner', role: 'SME_OWNER' },
+            }),
+        };
+      }
+      if (path === '/api/health' || path === '/api/health/database') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ status: 'UP' }) };
+      }
+      if (path === '/api/smes') {
+        return { ok: true, status: 200, text: async () => JSON.stringify(SAMPLE_SMES) };
+      }
+      if (path.includes('/cash-flow')) {
+        return {
+          ok: false,
+          status: 403,
+          text: async () =>
+            JSON.stringify({
+              status: 403,
+              error: 'FORBIDDEN',
+              message: 'You do not have access to this SME',
+              path,
+            }),
+        };
+      }
+      if (path.includes('/transactions')) {
+        return {
+          ok: false,
+          status: 401,
+          text: async () =>
+            JSON.stringify({
+              status: 401,
+              error: 'UNAUTHORIZED',
+              message: 'Invalid or expired authentication token',
+              path,
+            }),
+        };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({}) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    const smeSelect = await screen.findByLabelText(/Selected SME/i);
+    await waitFor(() => expect(smeSelect.value).toBe('1'));
+
+    // Trigger cash-flow (403) while avoiding 401 -> user stays signed in and sees 403 error
+    fireEvent.change(screen.getByLabelText(/Opening Date/i), { target: { value: '2024-01-01' } });
+    fireEvent.change(screen.getByLabelText(/Opening Balance/i), { target: { value: '5000.00' } });
+    fireEvent.change(screen.getByLabelText(/End \/ Cutoff Date/i), { target: { value: '2025-12-31' } });
+    fireEvent.click(screen.getByRole('button', { name: /Apply Opening Cash/i }));
+
+    // /transactions returns 401 -> clears token & shows Session Expired notice on AuthPage
+    expect(await screen.findByText(/Your session has expired\. Please sign in again\./i)).toBeInTheDocument();
+    expect(getAuthToken()).toBeNull();
   });
 
   it('collapses top opening cash controls to a 1-line summary bar when active and expands on Edit', async () => {

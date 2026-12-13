@@ -1,24 +1,31 @@
 package com.finsight.bankpilot;
 
 import com.finsight.bankpilot.BankPilotCopilotModels.ChatMessage;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /** Optional Gemini REST client for BankPilot advisory review drafts. */
 @Component
 public class GeminiCopilotClient {
+    private static final Logger log = LoggerFactory.getLogger(GeminiCopilotClient.class);
+    private static final int DEFAULT_MAX_OUTPUT_TOKENS = 1024;
+    private static final int MAX_ALLOWED_OUTPUT_TOKENS = 8192;
+
     public record AiDraft(String reply, List<String> recommendedNextSteps) {
         public AiDraft {
             recommendedNextSteps = recommendedNextSteps == null ? List.of() : List.copyOf(recommendedNextSteps);
@@ -29,6 +36,7 @@ public class GeminiCopilotClient {
     private final ObjectMapper objectMapper;
     private final String apiKey;
     private final String model;
+    private final int maxOutputTokens;
 
     @Autowired
     public GeminiCopilotClient(
@@ -37,21 +45,37 @@ public class GeminiCopilotClient {
         @Value("${bankpilot.gemini.base-url:https://generativelanguage.googleapis.com}") String baseUrl,
         @Value("${bankpilot.gemini.connect-timeout-ms:3000}") long connectTimeoutMs,
         @Value("${bankpilot.gemini.read-timeout-ms:15000}") long readTimeoutMs,
+        @Value("${bankpilot.gemini.max-output-tokens:1024}") int maxOutputTokens,
         ObjectMapper objectMapper
     ) {
         this(
             configureBuilder(RestClient.builder(), baseUrl, connectTimeoutMs, readTimeoutMs),
             objectMapper,
             apiKey,
-            model
+            model,
+            maxOutputTokens
         );
     }
 
     GeminiCopilotClient(RestClient.Builder builder, ObjectMapper objectMapper, String apiKey, String model) {
+        this(builder, objectMapper, apiKey, model, DEFAULT_MAX_OUTPUT_TOKENS);
+    }
+
+    GeminiCopilotClient(
+        RestClient.Builder builder,
+        ObjectMapper objectMapper,
+        String apiKey,
+        String model,
+        int maxOutputTokens
+    ) {
+        if (maxOutputTokens <= 0 || maxOutputTokens > MAX_ALLOWED_OUTPUT_TOKENS) {
+            throw new IllegalArgumentException("bankpilot.gemini.max-output-tokens must be between 1 and 8192");
+        }
         this.restClient = builder.build();
         this.objectMapper = objectMapper;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = (model == null || model.isBlank()) ? "gemini-2.5-flash" : model.trim();
+        this.maxOutputTokens = maxOutputTokens;
     }
 
     private static RestClient.Builder configureBuilder(
@@ -62,6 +86,13 @@ public class GeminiCopilotClient {
     ) {
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalArgumentException("bankpilot.gemini.base-url must not be blank");
+        }
+        URI uri = URI.create(baseUrl.trim());
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        boolean loopbackHttp = "http".equals(scheme) && ("127.0.0.1".equals(host) || "localhost".equals(host));
+        if (!"https".equals(scheme) && !loopbackHttp) {
+            throw new IllegalArgumentException("bankpilot.gemini.base-url must use HTTPS");
         }
         if (connectTimeoutMs <= 0 || readTimeoutMs <= 0) {
             throw new IllegalArgumentException("Gemini client timeouts must be positive");
@@ -95,6 +126,7 @@ public class GeminiCopilotClient {
                 "contents", contents,
                 "generationConfig", Map.of(
                     "temperature", 0.2,
+                    "maxOutputTokens", maxOutputTokens,
                     "responseMimeType", "application/json"
                 )
             );
@@ -110,6 +142,8 @@ public class GeminiCopilotClient {
 
             return parseResponse(rawResponse);
         } catch (RuntimeException ex) {
+            log.warn("Gemini advisory request failed ({}); falling back to deterministic copilot",
+                ex.getClass().getSimpleName());
             return Optional.empty();
         }
     }

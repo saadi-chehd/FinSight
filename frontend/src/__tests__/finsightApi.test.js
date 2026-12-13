@@ -346,12 +346,14 @@ describe('finsightApi endpoints and error handling', () => {
 
     expect(getAuthToken()).toBeNull();
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledWith('session_expired');
 
-    // /api/auth/ 401 must NOT invoke onUnauthorized handler
+    // /api/auth/ 401 must NOT invoke onUnauthorized handler and must NOT attach Bearer header
     setAuthToken('existing-token');
     await expect(loginUser({ email: 'a@b.com', password: 'wrongpassword' })).rejects.toBeInstanceOf(
       ApiClientError,
     );
+    expect(fetchMock.mock.calls[3][1].headers.Authorization).toBeUndefined();
     expect(getAuthToken()).toBe('existing-token');
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });

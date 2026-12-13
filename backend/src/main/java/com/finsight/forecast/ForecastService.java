@@ -21,6 +21,7 @@ import static com.finsight.forecast.ForecastModels.*;
 public class ForecastService {
     private static final String DEFAULT_MODEL = "drift_calendar";
     private static final List<Integer> DEFAULT_HORIZONS = List.of(7, 30);
+    private static final int MAX_HORIZONS = 10;
     private static final Set<String> ALLOWED_MODELS = Set.of(
             "drift_calendar",
             "ridge_lag_calendar",
@@ -87,6 +88,9 @@ public class ForecastService {
             throw new IllegalArgumentException("horizons must contain comma-separated integers between 1 and 365");
         }
         String[] tokens = raw.split(",", -1);
+        if (tokens.length > MAX_HORIZONS) {
+            throw new IllegalArgumentException("At most " + MAX_HORIZONS + " horizons may be requested at once");
+        }
         List<Integer> parsed = new ArrayList<>(tokens.length);
         Set<Integer> seen = new LinkedHashSet<>();
         for (String token : tokens) {

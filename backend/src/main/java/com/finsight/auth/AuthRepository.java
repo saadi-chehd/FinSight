@@ -131,5 +131,22 @@ public class AuthRepository {
         return deleted > 0;
     }
 
+    public int deleteExpiredSessions() {
+        return jdbc.sql("""
+            DELETE FROM auth_sessions
+            WHERE expires_at <= CURRENT_TIMESTAMP
+            """)
+            .update();
+    }
+
+    public int deleteSessionsByUserId(long userId) {
+        return jdbc.sql("""
+            DELETE FROM auth_sessions
+            WHERE user_id = :userId
+            """)
+            .param("userId", userId)
+            .update();
+    }
+
     public record StoredUser(UserProfile profile, String passwordHash) { }
 }

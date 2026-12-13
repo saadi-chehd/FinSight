@@ -22,22 +22,6 @@ public class FinancialApiRepository {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public List<SmeSummary> listSmes() {
-        return jdbc.sql("""
-                SELECT id, name, currency, created_at
-                FROM smes
-                ORDER BY id
-                """)
-            .query((rs, row) -> new SmeSummary(
-                rs.getLong("id"),
-                rs.getString("name"),
-                rs.getString("currency"),
-                rs.getObject("created_at", OffsetDateTime.class)
-            ))
-            .list();
-    }
-
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public SmeSummary findSme(long smeId) {
         return jdbc.sql("""
                 SELECT id, name, currency, created_at

@@ -9,8 +9,11 @@
 | `financial_transactions` | SME/currency, actual booked date, direction, transaction type, positive amount, optional description and invoice | Belongs to one SME; optional link to an invoice of the same SME/currency/direction |
 | `scenarios` | SME, name, kind, creation instant | Belongs to one SME; parent of typed inputs |
 | `scenario_inputs` | Scenario/SME/currency/kind plus a delayed-invoice reference and delay, or a proposed contract receipt and expected date | Matches scenario SME/kind and SME currency; optional invoice must match SME/currency |
+| `app_users` | Normalized unique email, full name, BCrypt password hash, role (`SME_OWNER` \| `BANK_ANALYST`), creation instant | User accounts; linked to SMEs via `user_smes` |
+| `auth_sessions` | 64-char SHA-256 `token_hash`, `user_id` FK (`ON DELETE CASCADE`), `expires_at`, creation instant | Active opaque Bearer sessions (no plaintext tokens stored) |
+| `user_smes` | `user_id` FK (`ON DELETE CASCADE`), `sme_id` FK (`ON DELETE CASCADE`), `relationship_role` (`OWNER` \| `ASSIGNED_ANALYST`), `UNIQUE (user_id, sme_id)` | Explicit multi-tenant SME ownership and analyst assignments |
 
-All IDs use `BIGINT GENERATED ALWAYS AS IDENTITY`. Foreign keys restrict deletion by default; no automatic cascading deletion of financial records. Names are not unique company identifiers; authentication, legal registration numbers, and tenant authorization are future work. Ownership constraints preserve relationships; they are not user-access authorization or row-level security.
+All IDs use `BIGINT GENERATED ALWAYS AS IDENTITY`. Financial and scenario foreign keys restrict deletion by default; authentication sessions and `user_smes` assignments cascade on user/SME deletion. Names are not unique company identifiers; application-layer tenant authorization is enforced via `user_smes` and `SmeAuthorizationService` (see [security-architecture.md](security-architecture.md)). **Phase 2 security gate:** before introducing SME creation or renaming, add an immutable `is_synthetic BOOLEAN NOT NULL DEFAULT FALSE` (or equivalent trusted column) to `smes`, backfill existing `SYNTHETIC FS1-%` demo rows to `TRUE`, enforce `FALSE` on user-created SMEs, and remove all `smes.name` reliance from demo authorization.
 
 ## Currency and money
 

@@ -29,14 +29,14 @@ import Badge from '../components/Badge';
 import GlassCard from '../components/GlassCard';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const utf8ByteLength = (str) => unescape(encodeURIComponent(str)).length;
 
-export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) {
+export function AuthScreen({ initialMode = 'signin', sessionNotice = null, onAuthenticated, onBack }) {
   const [mode, setMode] = useState(initialMode === 'register' ? 'register' : 'signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState('SME_OWNER');
 
   const [fieldErrors, setFieldErrors] = useState({});
   const [apiError, setApiError] = useState(null);
@@ -79,8 +79,11 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
     }
     if (!password || !password.trim()) {
       errors.password = 'Password is required.';
-    } else if (mode === 'register' && (password.length < 8 || password.length > 128)) {
-      errors.password = 'Password must be between 8 and 128 characters.';
+    } else if (mode === 'register') {
+      const bytes = utf8ByteLength(password);
+      if (bytes < 8 || bytes > 72) {
+        errors.password = 'Password must be between 8 and 72 bytes.';
+      }
     }
     if (mode === 'register') {
       const trimmedName = fullName.trim();
@@ -88,9 +91,6 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
         errors.fullName = 'Full name is required.';
       } else if (trimmedName.length > 200) {
         errors.fullName = 'Full name must be at most 200 characters.';
-      }
-      if (role !== 'SME_OWNER' && role !== 'BANK_ANALYST') {
-        errors.role = 'Choose SME Owner or BankPilot Analyst.';
       }
     }
     setFieldErrors(errors);
@@ -117,7 +117,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
               email: trimmedEmail,
               fullName: fullName.trim(),
               password,
-              role,
+              role: 'SME_OWNER',
             })
           : await loginUser({
               email: trimmedEmail,
@@ -220,10 +220,16 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
           </Text>
           <Text style={TYPOGRAPHY.caption}>
             {mode === 'signin'
-              ? 'Access deterministic cash roll-forwards, forecasts, and BankPilot dossiers.'
-              : 'Register an SME Owner or BankPilot Analyst profile.'}
+              ? 'Access deterministic cash roll-forwards, forecasts, and authorized workspaces.'
+              : 'Create an SME Owner account. BankPilot Analyst accounts are provisioned by an administrator.'}
           </Text>
         </View>
+
+        {sessionNotice ? (
+          <GlassCard tone="amber" padding={12}>
+            <Text style={TYPOGRAPHY.caption}>{sessionNotice}</Text>
+          </GlassCard>
+        ) : null}
 
         <View style={styles.segmented}>
           <TouchableOpacity
@@ -343,55 +349,17 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated, onBack }) 
 
           {mode === 'register' ? (
             <View style={styles.fieldGroup}>
-              <Text style={TYPOGRAPHY.label}>Role</Text>
+              <Text style={TYPOGRAPHY.label}>Account Role</Text>
               <View style={styles.roleRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.roleChip,
-                    role === 'SME_OWNER' && styles.roleChipCobalt,
-                  ]}
-                  onPress={() => {
-                    setRole('SME_OWNER');
-                    clearFieldError('role');
-                  }}
-                  disabled={isBusy}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    style={[
-                      styles.roleChipText,
-                      role === 'SME_OWNER' && styles.roleChipTextCobalt,
-                    ]}
-                  >
-                    SME Owner
+                <View style={[styles.roleChip, styles.roleChipCobalt]}>
+                  <Text style={[styles.roleChipText, styles.roleChipTextCobalt]}>
+                    SME Owner (Standard Registration)
                   </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.roleChip,
-                    role === 'BANK_ANALYST' && styles.roleChipEmerald,
-                  ]}
-                  onPress={() => {
-                    setRole('BANK_ANALYST');
-                    clearFieldError('role');
-                  }}
-                  disabled={isBusy}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    style={[
-                      styles.roleChipText,
-                      role === 'BANK_ANALYST' && styles.roleChipTextEmerald,
-                    ]}
-                  >
-                    BankPilot Analyst
-                  </Text>
-                </TouchableOpacity>
+                </View>
               </View>
-              {fieldErrors.role ? (
-                <Text style={styles.errorText}>{fieldErrors.role}</Text>
-              ) : null}
+              <Text style={TYPOGRAPHY.caption}>
+                BankPilot Analyst accounts and SME assignments are provisioned administratively.
+              </Text>
             </View>
           ) : null}
 

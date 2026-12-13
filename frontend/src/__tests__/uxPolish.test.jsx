@@ -163,6 +163,8 @@ describe('UX Polish, Role-Gated Forecast Diagnostics & Horizon Limits', () => {
     expect(isDemoUser({ email: 'SME@finsight.local', role: 'SME_OWNER' })).toBe(true);
     expect(isDemoUser({ email: 'analyst@bankpilot.local', role: 'BANK_ANALYST' })).toBe(true);
     expect(isDemoUser({ email: 'owner@bakery.com', role: 'SME_OWNER' })).toBe(false);
+    expect(canViewTechnicalDiagnostics(null)).toBe(false);
+    expect(canViewTechnicalDiagnostics(undefined)).toBe(false);
     expect(canViewTechnicalDiagnostics({ email: 'owner@bakery.com', role: 'SME_OWNER' })).toBe(false);
     expect(canViewTechnicalDiagnostics({ email: 'sme@finsight.local', role: 'SME_OWNER' })).toBe(true);
     expect(canViewTechnicalDiagnostics({ email: 'banker@bank.com', role: 'BANK_ANALYST' })).toBe(true);
@@ -179,8 +181,8 @@ describe('UX Polish, Role-Gated Forecast Diagnostics & Horizon Limits', () => {
       />,
     );
 
-    expect(await screen.findByText('Cash-Flow Outlook')).toBeInTheDocument();
-    expect(screen.getAllByText(/Likely range \(80%\):/i)).toHaveLength(2);
+    expect(await screen.findAllByText(/Likely range \(80%\):/i)).toHaveLength(2);
+    expect(screen.getByText('Cash-Flow Outlook')).toBeInTheDocument();
     expect(screen.getAllByText(/Conservative range \(95%\):/i)).toHaveLength(2);
     expect(screen.getByText('Conditional Forecast Notice')).toBeInTheDocument();
     expect(
@@ -219,9 +221,9 @@ describe('UX Polish, Role-Gated Forecast Diagnostics & Horizon Limits', () => {
       />,
     );
 
-    expect(await screen.findByText('Demo / Technical Diagnostics')).toBeInTheDocument();
+    expect(await screen.findByText('Version: CM2')).toBeInTheDocument();
+    expect(screen.getByText('Demo / Technical Diagnostics')).toBeInTheDocument();
     expect(screen.getByLabelText(/Forecasting Model/i)).toBeInTheDocument();
-    expect(screen.getByText('Version: CM2')).toBeInTheDocument();
     expect(screen.getByLabelText('Ensemble Horizon Weights')).toBeInTheDocument();
   });
 

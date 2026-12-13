@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 
 export const FORECAST_MODELS = [
@@ -224,14 +225,38 @@ export function getAuthToken() {
   return memoryAuthToken;
 }
 
+async function readSecureToken() {
+  if (typeof SecureStore?.getItemAsync === 'function') {
+    const secureVal = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+    if (secureVal) {
+      return secureVal;
+    }
+  }
+  // Migrate any legacy plaintext AsyncStorage token into SecureStore and delete legacy key.
+  const legacyToken = await AsyncStorage.getItem(AUTH_TOKEN_KEY);
+  if (legacyToken) {
+    if (typeof SecureStore?.setItemAsync === 'function') {
+      await SecureStore.setItemAsync(AUTH_TOKEN_KEY, legacyToken);
+      await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+    return legacyToken;
+  }
+  return null;
+}
+
 export async function setAuthToken(token) {
   const normalized = token ? String(token) : null;
   memoryAuthToken = normalized;
   try {
     if (normalized) {
-      await AsyncStorage.setItem(AUTH_TOKEN_KEY, normalized);
+      if (typeof SecureStore?.setItemAsync === 'function') {
+        await SecureStore.setItemAsync(AUTH_TOKEN_KEY, normalized);
+        await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+      } else {
+        await AsyncStorage.setItem(AUTH_TOKEN_KEY, normalized);
+      }
     } else {
-      await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+      await clearAuthToken();
     }
   } catch {
     // Memory token remains set for the session.
@@ -242,7 +267,12 @@ export async function setAuthToken(token) {
 export async function clearAuthToken() {
   memoryAuthToken = null;
   try {
-    await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+    await Promise.allSettled([
+      typeof SecureStore?.deleteItemAsync === 'function'
+        ? SecureStore.deleteItemAsync(AUTH_TOKEN_KEY)
+        : Promise.resolve(),
+      AsyncStorage.removeItem(AUTH_TOKEN_KEY),
+    ]);
   } catch {
     // Memory token already cleared.
   }
@@ -251,7 +281,7 @@ export async function clearAuthToken() {
 export async function hydrateApiConfig() {
   try {
     const [storedToken, storedUrl] = await Promise.all([
-      AsyncStorage.getItem(AUTH_TOKEN_KEY),
+      readSecureToken(),
       AsyncStorage.getItem(API_BASE_URL_KEY),
     ]);
     memoryAuthToken = storedToken || null;
@@ -306,6 +336,9 @@ export function getFriendlyErrorMessage(err) {
     }
     if (err.status === 403) {
       return `Access denied (403): ${err.message}`;
+    }
+    if (err.status === 429) {
+      return `Rate limit exceeded (429): ${err.message}`;
     }
     if (err.status === 409) {
       return `Conflict (409): ${err.message}`;
@@ -370,7 +403,7 @@ export async function requestJson(path, { method = 'GET', body, signal } = {}) {
     if ((response.status === 401 || resolvedStatus === 401) && !String(path).startsWith('/api/auth/')) {
       await clearAuthToken();
       if (typeof onUnauthorizedHandler === 'function') {
-        onUnauthorizedHandler();
+        onUnauthorizedHandler('session_expired');
       }
     }
     throw new ApiClientError({

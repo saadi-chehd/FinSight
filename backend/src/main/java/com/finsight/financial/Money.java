@@ -7,14 +7,17 @@ import java.util.Set;
 final class Money {
     static final BigDecimal ZERO = new BigDecimal("0.00");
     static final BigDecimal MAX = new BigDecimal("99999999999999999.99");
+    private static final int MAX_DECIMAL_SCALE = 18;
     private Money() { }
 
     static BigDecimal exact(BigDecimal amount) {
         if (amount == null) throw new IllegalArgumentException("Money is required");
+        if (amount.scale() < -MAX_DECIMAL_SCALE || amount.scale() > MAX_DECIMAL_SCALE) {
+            throw new IllegalArgumentException("Money exceeds NUMERIC(19,2) precision bounds");
+        }
+        if (amount.abs().compareTo(MAX) > 0) throw new IllegalArgumentException("Money exceeds NUMERIC(19,2) range");
         try {
-            BigDecimal value = amount.setScale(2, RoundingMode.UNNECESSARY);
-            if (value.abs().compareTo(MAX) > 0) throw new IllegalArgumentException("Money exceeds NUMERIC(19,2) range");
-            return value;
+            return amount.setScale(2, RoundingMode.UNNECESSARY);
         } catch (ArithmeticException e) {
             throw new IllegalArgumentException("Money must use whole minor units", e);
         }

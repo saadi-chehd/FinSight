@@ -30,8 +30,8 @@ describe('isDemoUser and canViewTechnicalDiagnostics', () => {
     expect(canViewTechnicalDiagnostics({ email: 'sme@finsight.local', role: 'SME_OWNER' })).toBe(true);
     expect(canViewTechnicalDiagnostics({ email: 'analyst@bankpilot.local', role: 'BANK_ANALYST' })).toBe(true);
     expect(canViewTechnicalDiagnostics({ email: 'real-analyst@bank.com', role: 'BANK_ANALYST' })).toBe(true);
-    expect(canViewTechnicalDiagnostics(null)).toBe(true);
-    expect(canViewTechnicalDiagnostics(undefined)).toBe(true);
+    expect(canViewTechnicalDiagnostics(null)).toBe(false);
+    expect(canViewTechnicalDiagnostics(undefined)).toBe(false);
   });
 });
 

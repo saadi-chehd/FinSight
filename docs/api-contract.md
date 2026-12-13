@@ -60,12 +60,16 @@ All Java error responses use the standard `ApiError` JSON envelope without expos
 ```
 
 Standard error codes:
-- `400` (`BAD_REQUEST`): Missing/malformed parameters, invalid dates or ranges, fractional minor units, unsupported/mismatched currency, invalid scenario or forecast parameters, invalid auth fields.
+- `400` (`BAD_REQUEST`): Missing/malformed parameters, invalid dates or ranges, fractional minor units, scientific notation / `NaN` / `Infinity` money values, unsupported/mismatched currency, invalid scenario (`>50` inputs) or forecast parameters, invalid auth fields, forged copilot roles (`assistant`/`model`/`system`), or oversized copilot messages (`>10` messages, `>2000` chars/message, `>8000` total).
 - `401` (`UNAUTHORIZED`): Missing, malformed, invalid, expired, or revoked `Authorization: Bearer <token>`, or invalid login credentials.
-- `403` (`FORBIDDEN` / `DEMO_AUTH_DISABLED`): Demo login endpoint called while `auth.demo-enabled=false`.
-- `404` (`NOT_FOUND`): Unknown `smeId` or `scenarioId` not owned by `smeId`.
-- `409` (`EMAIL_ALREADY_EXISTS`): Registration email is already in use.
+- `403` (`FORBIDDEN` / `DEMO_AUTH_DISABLED` / `PRIVILEGED_ROLE_NOT_ALLOWED` / `RESERVED_DEMO_EMAIL`): Authenticated user lacking required role (`BANK_ANALYST` for BankPilot, `SME_OWNER` for scenario mutations), accessing an unassigned or nonexistent `smeId` (anti-enumeration), mutating scenarios in a read-only demo session, attempting public `BANK_ANALYST` or reserved demo email registration, or calling `/api/auth/demo` while `auth.demo-enabled=false`.
+- `404` (`NOT_FOUND`): Unknown endpoint path or `scenarioId`/`invoiceId` not belonging to an authorized `smeId`.
+- `405` (`METHOD_NOT_ALLOWED`): Unsupported HTTP method on a valid route.
+- `409` (`EMAIL_ALREADY_EXISTS` / `DEMO_ACCOUNT_ROLE_MISMATCH`): Registration email is already in use or a demo account role does not match its provisioned identity.
+- `413` (`PAYLOAD_TOO_LARGE`): Request JSON body exceeds `app.security.max-json-body-bytes` (default `65536` bytes) on auth, scenario, or BankPilot endpoints.
+- `415` (`UNSUPPORTED_MEDIA_TYPE`): Unsupported `Content-Type`.
 - `422` (`FORECAST_VALIDATION_ERROR`): Downstream Python forecasting service rejected the input (e.g. insufficient history for requested model and max horizon).
+- `429` (`RATE_LIMITED`): Authentication (IP or per-account), forecast, or BankPilot copilot per-minute rate limit exceeded.
 - `503` (`SERVICE_UNAVAILABLE` / `FORECAST_SERVICE_UNAVAILABLE`): Database or Python forecasting service unavailable or timed out.
 - `500` (`INTERNAL_SERVER_ERROR`): Unexpected server error (sanitized generic message).
 
@@ -75,9 +79,9 @@ Standard error codes:
 
 ---
 
-## Authentication APIs (Java)
+## Authentication & Authorization APIs (Java)
 
-When `auth.require-api-auth=true` (the default), all `/api/smes/**` endpoints require `Authorization: Bearer <token>` and return `401 UNAUTHORIZED` (`ApiError`) when missing, invalid, or expired. `/api/health`, `/api/health/database`, and `/api/auth/**` remain public (with `/api/auth/me` and `/api/auth/logout` validating the Bearer token directly).
+Spring Security enforces deny-by-default authentication on all endpoints except `GET /api/health`, `GET /api/health/database`, `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/demo`, and CORS `OPTIONS` preflight requests. Missing, invalid, or expired Bearer tokens return `401 UNAUTHORIZED` (`ApiError`). Every `/api/smes/{smeId}/**` endpoint enforces explicit `user_smes` assignment and role permissions via `SmeAuthorizationService`, returning `403 FORBIDDEN` on unauthorized or unassigned SMEs. See [security-architecture.md](security-architecture.md) for the complete permission matrix.
 
 ### Register
 `POST /api/auth/register`
@@ -91,14 +95,15 @@ Request body:
   "role": "SME_OWNER"
 }
 ```
-- `password`: 8..128 characters.
-- `role`: `"SME_OWNER"` | `"BANK_ANALYST"`.
+- `password`: `8..72` UTF-8 bytes (aligned with BCrypt's 72-byte ceiling).
+- Reserved demo addresses (`sme@finsight.local`, `analyst@bankpilot.local`) are permanently rejected (`403 RESERVED_DEMO_EMAIL`).
+- `role`: optional or `"SME_OWNER"` only. Public registration **cannot** create `"BANK_ANALYST"` accounts (`403 PRIVILEGED_ROLE_NOT_ALLOWED`). New accounts start with zero assigned SMEs until provisioned by an administrator.
 
 HTTP `201 Created`:
 ```json
 {
   "token": "<opaque-bearer-token>",
-  "expiresAt": "2026-12-15T12:00:00Z",
+  "expiresAt": "2026-12-20T12:00:00Z",
   "user": {
     "id": 1,
     "email": "owner@example.com",
@@ -107,7 +112,7 @@ HTTP `201 Created`:
   }
 }
 ```
-- Duplicate email returns HTTP `409 EMAIL_ALREADY_EXISTS` (`ApiError`); invalid input returns HTTP `400 BAD_REQUEST`.
+- Duplicate email returns HTTP `409 EMAIL_ALREADY_EXISTS` (`ApiError`); invalid input returns HTTP `400 BAD_REQUEST`; rate limit exceeded returns `429 RATE_LIMITED`.
 
 ### Login
 `POST /api/auth/login`
@@ -122,7 +127,7 @@ Request body:
 - HTTP `200 OK` returns `{ "token", "expiresAt", "user" }`.
 - Invalid credentials return HTTP `401 UNAUTHORIZED` (`ApiError`).
 
-### Demo Sign-In
+### Demo Sign-In (Disabled by Default)
 `POST /api/auth/demo`
 
 Request body:
@@ -131,8 +136,8 @@ Request body:
   "role": "SME_OWNER"
 }
 ```
-- Idempotently ensures `sme@finsight.local` (`Demo SME Owner`) or `analyst@bankpilot.local` (`Demo BankPilot Analyst`) exists in `app_users`, creates a session in `auth_sessions`, and returns HTTP `200 OK` `{ "token", "expiresAt", "user" }`.
-- Returns HTTP `403 DEMO_AUTH_DISABLED` (`ApiError`) when `auth.demo-enabled=false`.
+- **Disabled by default (`auth.demo-enabled=false`)**, returning HTTP `403 DEMO_AUTH_DISABLED`.
+- When explicitly enabled (`AUTH_DEMO_ENABLED=true`), issues a short-lived session (default 30 minutes) for `sme@finsight.local` or `analyst@bankpilot.local` scoped **strictly** to synthetic `SYNTHETIC FS1-%` SMEs with read-only scenario access.
 
 ### Current User
 `GET /api/auth/me`
@@ -155,7 +160,7 @@ Requires `Authorization: Bearer <token>`.
 ### List SMEs
 `GET /api/smes`
 
-Returns all SMEs ordered by `id`:
+Returns only the SMEs explicitly assigned to the authenticated user via `user_smes` (`OWNER` for `SME_OWNER`, `ASSIGNED_ANALYST` for `BANK_ANALYST`), ordered by `id`:
 
 ```json
 [
@@ -311,10 +316,10 @@ Returns scenarios for `smeId` ordered by `id`, each containing its `inputs` orde
 ### Create Scenario
 `POST /api/smes/{smeId}/scenarios`
 
-Request body:
+Restricted to non-demo `SME_OWNER` accounts assigned as `OWNER` for `smeId` (`403 FORBIDDEN` for `BANK_ANALYST`, demo sessions, or unassigned SMEs). Request body:
 - `name`: non-blank string
 - `kind`: `BASELINE | LATE_PAYMENT | NEW_CONTRACT`
-- `inputs`:
+- `inputs` (maximum 50 items):
   - `BASELINE`: empty list (or omitted)
   - `LATE_PAYMENT`: nonempty list of `{ "invoiceId": <positive id owned by smeId, unique within scenario>, "delayDays": <1..3650>, "amount": null, "expectedDate": null }`
   - `NEW_CONTRACT`: nonempty list of `{ "invoiceId": null, "delayDays": null, "amount": "<positive 2-decimal string>", "expectedDate": "YYYY-MM-DD" }`
@@ -324,7 +329,7 @@ Returns HTTP `201 Created` with the created scenario object.
 ### Delete Scenario
 `DELETE /api/smes/{smeId}/scenarios/{scenarioId}`
 
-Deletes `scenario_inputs` and the `scenarios` row owned by `smeId`. Returns HTTP `204 No Content` (or `404` if SME or scenario is not found).
+Restricted to non-demo `SME_OWNER` accounts assigned as `OWNER` for `smeId`. Deletes `scenario_inputs` and the `scenarios` row owned by `smeId`. Returns HTTP `204 No Content` (`403` if `smeId` is unauthorized, `404` if `scenarioId` does not exist for that authorized `smeId`).
 
 ### Simulate Scenario
 `POST /api/smes/{smeId}/scenarios/{scenarioId}/simulate`
@@ -389,7 +394,7 @@ Required query parameters:
 - `endDate` (`YYYY-MM-DD`)
 
 Optional query parameters:
-- `horizons`: comma-separated positive unique integers in `1..365` (default `"7,30"`)
+- `horizons`: comma-separated positive unique integers in `1..365`, maximum 10 entries per request (default `"7,30"`)
 - `model`: `drift_calendar | ridge_lag_calendar | naive | gbdt_direct | invoice_aware_ml | ensemble_ml` (default `"drift_calendar"` at the API layer; UI selectors default to `"ensemble_ml"`)
 
 For invoice-aware models (`invoice_aware_ml`, `ensemble_ml`), the Java backend automatically reconstructs point-in-time open invoices as of `endDate` via `FinancialReportService.invoiceSummary(smeId, endDate)` (strictly filtering `issue_date <= endDate` and linked payments with `booked_date <= endDate`, excluding `CANCELLED` and fully-paid invoices), and forwards them to Python `POST /forecast` as `open_invoices` (passing `[]` if none are open). Non-invoice-aware models (`gbdt_direct` and CM1 models) omit `open_invoices` (`null`).
@@ -450,9 +455,33 @@ Additive `model` metadata fields (CM2):
 
 Error mappings:
 - `400 BAD_REQUEST`: Invalid/missing query params, fractional `openingAmount`, currency mismatch, reversed dates, invalid `horizons`, or unsupported `model`.
-- `404 NOT_FOUND`: Unknown `smeId`.
+- `403 FORBIDDEN`: Authenticated user does not have access to `smeId`.
 - `422 FORECAST_VALIDATION_ERROR`: Python service rejected the request (e.g. `historyDays < minHistoryDays` for the chosen model and max horizon).
 - `503 FORECAST_SERVICE_UNAVAILABLE`: Python service unreachable, timed out, or returned `5xx`.
+
+---
+
+## BankPilot AI Analyst Copilot API (Java)
+
+`POST /api/smes/{smeId}/bankpilot/chat`
+
+Restricted to authenticated `BANK_ANALYST` accounts explicitly assigned as `ASSIGNED_ANALYST` to `smeId` (`403 FORBIDDEN` for `SME_OWNER` or unassigned SMEs; `429 RATE_LIMITED` above per-user limit).
+
+Request body:
+```json
+{
+  "openingDate": "2024-01-01",
+  "openingAmount": "5000.00",
+  "currency": "USD",
+  "endDate": "2025-12-31",
+  "model": "ensemble_ml",
+  "messages": [
+    { "role": "user", "content": "What should I check next for this SME?" }
+  ]
+}
+```
+- `messages`: `1..10` entries; **only `"user"` role is accepted** (`"assistant"`, `"model"`, `"system"` are rejected with `400 BAD_REQUEST`); `1..2000` chars per message, `<= 8000` combined chars.
+- Returns `200 OK` with `{ "smeId", "smeName", "currency", "reply", "recommendedNextSteps", "citedEvidence", "engineMode", "advisoryNotice" }` (`engineMode` is `GEMINI_AI` or `DETERMINISTIC_COPILOT` fallback).
 
 ### Python Forecasting Service
 `POST http://127.0.0.1:8000/forecast`

@@ -15,7 +15,7 @@ export function isDemoUser(user) {
 }
 
 export function canViewTechnicalDiagnostics(user) {
-  return !user || user.role === 'BANK_ANALYST' || isDemoUser(user);
+  return Boolean(user && (user.role === 'BANK_ANALYST' || isDemoUser(user)));
 }
 
 export function minRequiredHistoryDays(model = 'ensemble_ml', maxHorizon = 1) {

@@ -2,15 +2,18 @@ package com.finsight.api;
 
 import com.finsight.FinancialRecordRepository;
 import com.finsight.PostgresTestSupport;
+import com.finsight.auth.UserSmeRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -38,16 +41,24 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
 
     long sme;
     long otherSme;
+    String ownerEmail;
+    String authHeader;
     final LocalDate start = LocalDate.of(2026, 2, 10);
 
     @BeforeEach
     void fixtures() {
         sme = records.createSme("API Fixture SME", "USD");
         otherSme = records.createSme("API Other SME", "EUR");
+        ownerEmail = "api-owner-" + UUID.randomUUID() + "@test.local";
+        TestPrincipal owner = createUserAndToken(ownerEmail, "API Owner", "SME_OWNER");
+        assignSme(owner.profile().id(), sme, UserSmeRepository.ROLE_OWNER);
+        assignSme(owner.profile().id(), otherSme, UserSmeRepository.ROLE_OWNER);
+        authHeader = owner.authorizationHeader();
     }
 
     @AfterEach
     void cleanup() {
+        deleteUsersByEmails(List.of(ownerEmail));
         for (String table : List.of("scenario_inputs", "financial_transactions", "scenarios", "invoices")) {
             jdbc.update("DELETE FROM " + table + " WHERE sme_id IN (?, ?)", sme, otherSme);
         }
@@ -72,7 +83,8 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
 
     @Test
     void listsSmesOrderedByIdWithIsoCreatedAt() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/smes"))
+        MvcResult result = mockMvc.perform(get("/api/smes")
+                .header(HttpHeaders.AUTHORIZATION, authHeader))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -117,6 +129,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
         records.recordTransaction(otherSme, "EUR", start, "INFLOW", "OTHER", new BigDecimal("999.00"));
 
         mockMvc.perform(get("/api/smes/{smeId}/cash-flow", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .param("openingDate", start.toString())
                 .param("openingAmount", "100.00")
                 .param("currency", "USD")
@@ -149,6 +162,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$.warnings[0].gapToThreshold").value("14.70"));
 
         mockMvc.perform(get("/api/smes/{smeId}/cash-flow", otherSme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .param("openingDate", start.plusDays(1).toString())
                 .param("openingAmount", "9.99")
                 .param("currency", "EUR")
@@ -160,6 +174,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$.warnings[0].gapToThreshold").value("0.01"));
 
         mockMvc.perform(get("/api/smes/{smeId}/cash-flow", otherSme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .param("openingDate", start.plusDays(1).toString())
                 .param("openingAmount", "10.00")
                 .param("currency", "EUR")
@@ -183,6 +198,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
         insertLinkedTransaction(sme, "USD", paidId, start, "OUTFLOW", "SUPPLIER_PAYMENT", "80.00", "Paid bill");
 
         mockMvc.perform(get("/api/smes/{smeId}/invoices/summary", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .param("asOfDate", start.toString()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.smeId").value(sme))
@@ -224,7 +240,8 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
         long tx4 = records.recordTransaction(sme, "USD", start.plusDays(2), "OUTFLOW", "PAYROLL", new BigDecimal("40.00"));
         records.recordTransaction(otherSme, "EUR", start, "INFLOW", "OTHER", new BigDecimal("999.00"));
 
-        mockMvc.perform(get("/api/smes/{smeId}/transactions", sme))
+        mockMvc.perform(get("/api/smes/{smeId}/transactions", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.smeId").value(sme))
             .andExpect(jsonPath("$.currency").value("USD"))
@@ -249,6 +266,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$.transactions[3].amount").value("40.00"));
 
         mockMvc.perform(get("/api/smes/{smeId}/transactions", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .param("from", start.toString())
                 .param("to", start.toString()))
             .andExpect(status().isOk())
@@ -259,11 +277,13 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
             .andExpect(jsonPath("$.transactions[1].id").value(tx3));
 
         mockMvc.perform(get("/api/smes/{smeId}/transactions", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .param("from", start.toString()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.transactions", hasSize(3)));
 
         mockMvc.perform(get("/api/smes/{smeId}/transactions", sme)
+                .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .param("to", start.toString()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.transactions", hasSize(3)));
@@ -274,6 +294,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
         // Missing required parameters -> 400
         assertApiError(
             mockMvc.perform(get("/api/smes/{smeId}/cash-flow", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
                     .param("openingDate", start.toString())
                     .param("currency", "USD")
                     .param("endDate", start.toString()))
@@ -283,16 +304,18 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
         );
 
         assertApiError(
-            mockMvc.perform(get("/api/smes/{smeId}/invoices/summary", sme))
+            mockMvc.perform(get("/api/smes/{smeId}/invoices/summary", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader))
                 .andExpect(status().isBadRequest())
                 .andReturn(),
             400, "BAD_REQUEST", "/api/smes/" + sme + "/invoices/summary"
         );
 
         // Invalid / fractional openingAmount -> 400
-        for (String badAmount : List.of("abc", "10.001", " ")) {
+        for (String badAmount : List.of("abc", "10.001", " ", "1E+10000000", "NaN", "Infinity")) {
             assertApiError(
                 mockMvc.perform(get("/api/smes/{smeId}/cash-flow", sme)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", start.toString())
                         .param("openingAmount", badAmount)
                         .param("currency", "USD")
@@ -306,6 +329,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
         // Currency mismatch and unsupported currency -> 400
         assertApiError(
             mockMvc.perform(get("/api/smes/{smeId}/cash-flow", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
                     .param("openingDate", start.toString())
                     .param("openingAmount", "100.00")
                     .param("currency", "EUR")
@@ -317,6 +341,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
 
         assertApiError(
             mockMvc.perform(get("/api/smes/{smeId}/cash-flow", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
                     .param("openingDate", start.toString())
                     .param("openingAmount", "100.00")
                     .param("currency", "JPY")
@@ -329,6 +354,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
         // Reversed dates & oversized range -> 400
         assertApiError(
             mockMvc.perform(get("/api/smes/{smeId}/cash-flow", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
                     .param("openingDate", start.toString())
                     .param("openingAmount", "100.00")
                     .param("currency", "USD")
@@ -340,6 +366,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
 
         assertApiError(
             mockMvc.perform(get("/api/smes/{smeId}/cash-flow", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
                     .param("openingDate", start.toString())
                     .param("openingAmount", "100.00")
                     .param("currency", "USD")
@@ -351,6 +378,7 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
 
         assertApiError(
             mockMvc.perform(get("/api/smes/{smeId}/transactions", sme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
                     .param("from", start.toString())
                     .param("to", start.minusDays(1).toString()))
                 .andExpect(status().isBadRequest())
@@ -360,38 +388,42 @@ class FinancialApiIntegrationTests extends PostgresTestSupport {
 
         // Non-positive SME ID -> 400
         assertApiError(
-            mockMvc.perform(get("/api/smes/{smeId}/transactions", 0))
+            mockMvc.perform(get("/api/smes/{smeId}/transactions", 0)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader))
                 .andExpect(status().isBadRequest())
                 .andReturn(),
             400, "BAD_REQUEST", "/api/smes/0/transactions"
         );
 
-        // Unknown SME -> 404
+        // Unknown / unauthorized SME -> uniform 403 FORBIDDEN (prevents SME ID enumeration)
         long missingSme = 999_999_999L;
         assertApiError(
             mockMvc.perform(get("/api/smes/{smeId}/cash-flow", missingSme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
                     .param("openingDate", start.toString())
                     .param("openingAmount", "100.00")
                     .param("currency", "USD")
                     .param("endDate", start.toString()))
-                .andExpect(status().isNotFound())
+                .andExpect(status().isForbidden())
                 .andReturn(),
-            404, "NOT_FOUND", "/api/smes/" + missingSme + "/cash-flow"
+            403, "FORBIDDEN", "/api/smes/" + missingSme + "/cash-flow"
         );
 
         assertApiError(
             mockMvc.perform(get("/api/smes/{smeId}/invoices/summary", missingSme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader)
                     .param("asOfDate", start.toString()))
-                .andExpect(status().isNotFound())
+                .andExpect(status().isForbidden())
                 .andReturn(),
-            404, "NOT_FOUND", "/api/smes/" + missingSme + "/invoices/summary"
+            403, "FORBIDDEN", "/api/smes/" + missingSme + "/invoices/summary"
         );
 
         assertApiError(
-            mockMvc.perform(get("/api/smes/{smeId}/transactions", missingSme))
-                .andExpect(status().isNotFound())
+            mockMvc.perform(get("/api/smes/{smeId}/transactions", missingSme)
+                    .header(HttpHeaders.AUTHORIZATION, authHeader))
+                .andExpect(status().isForbidden())
                 .andReturn(),
-            404, "NOT_FOUND", "/api/smes/" + missingSme + "/transactions"
+            403, "FORBIDDEN", "/api/smes/" + missingSme + "/transactions"
         );
     }
 

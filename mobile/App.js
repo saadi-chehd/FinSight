@@ -56,6 +56,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [unauthView, setUnauthView] = useState('welcome'); // 'welcome' | 'auth'
   const [authMode, setAuthMode] = useState('signin'); // 'signin' | 'register'
+  const [sessionNotice, setSessionNotice] = useState(null);
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState(null);
 
@@ -69,12 +70,14 @@ export default function App() {
   const [openingSheetVisible, setOpeningSheetVisible] = useState(false);
   const [smePickerVisible, setSmePickerVisible] = useState(false);
 
-  const resetSessionState = useCallback(() => {
+  const resetSessionState = useCallback((notice = null) => {
     setUser(null);
     setSmes([]);
     setSmesError(null);
     setSelectedSmeId(null);
     setParamsBySme({});
+    setActiveTab('Overview');
+    setSessionNotice(notice);
     setOpeningSheetVisible(false);
     setSmePickerVisible(false);
   }, []);
@@ -100,8 +103,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    setOnUnauthorized(() => {
-      resetSessionState();
+    setOnUnauthorized((reason) => {
+      resetSessionState(
+        reason === 'session_expired' ? 'Your session has expired. Please sign in again.' : null,
+      );
       setAuthMode('signin');
       setUnauthView('auth');
     });
@@ -149,6 +154,7 @@ export default function App() {
       const profile = authResponse?.user || authResponse;
       if (!profile) return;
       setDemoError(null);
+      setSessionNotice(null);
       setUser(profile);
       setActiveTab(defaultTabForRole(profile.role));
       await loadSmes();
@@ -240,10 +246,17 @@ export default function App() {
     }
   }, [selectedSme, fs1Preset]);
 
-  const isFinSightTab = activeTab === 'Overview' || activeTab === 'Invoices' || activeTab === 'Scenarios';
+  const isBankAnalyst = user?.role === 'BANK_ANALYST';
+  const visibleTabs = useMemo(
+    () => (isBankAnalyst ? TABS : TABS.filter((tab) => tab.id !== 'BankPilot')),
+    [isBankAnalyst],
+  );
+  const effectiveTab = activeTab === 'BankPilot' && !isBankAnalyst ? 'Overview' : activeTab;
+  const isFinSightTab =
+    effectiveTab === 'Overview' || effectiveTab === 'Invoices' || effectiveTab === 'Scenarios';
   const syntheticSelected = isSyntheticSme(selectedSme);
-  const roleLabel = user?.role === 'BANK_ANALYST' ? 'BankPilot Analyst' : 'SME Owner';
-  const roleTone = user?.role === 'BANK_ANALYST' ? 'emerald' : 'cobalt';
+  const roleLabel = isBankAnalyst ? 'BankPilot Analyst' : 'SME Owner';
+  const roleTone = isBankAnalyst ? 'emerald' : 'cobalt';
 
   const renderContent = () => {
     if (bootstrapping) {
@@ -260,9 +273,11 @@ export default function App() {
         return (
           <AuthScreen
             initialMode={authMode}
+            sessionNotice={sessionNotice}
             onAuthenticated={handleAuthenticated}
             onBack={() => {
               setDemoError(null);
+              setSessionNotice(null);
               setUnauthView('welcome');
             }}
           />
@@ -273,11 +288,13 @@ export default function App() {
         <WelcomeScreen
           onSignIn={() => {
             setDemoError(null);
+            setSessionNotice(null);
             setAuthMode('signin');
             setUnauthView('auth');
           }}
           onCreateAccount={() => {
             setDemoError(null);
+            setSessionNotice(null);
             setAuthMode('register');
             setUnauthView('auth');
           }}
@@ -305,10 +322,14 @@ export default function App() {
                     ? selectedSme.name
                     : smesLoading
                       ? 'Loading SMEs…'
-                      : 'Select SME'}
+                      : 'No SMEs assigned'}
                 </Text>
                 <Text style={styles.smePillMeta}>
-                  {selectedSme ? `${selectedSme.currency} · Tap to switch` : 'No SME selected'}
+                  {selectedSme
+                    ? `${selectedSme.currency} · Tap to switch`
+                    : smesLoading
+                      ? 'Checking authorized access…'
+                      : 'Ask an admin to assign SME access'}
                 </Text>
               </View>
               <Ionicons name="chevron-down" size={16} color={COLORS.textMuted} />
@@ -391,7 +412,7 @@ export default function App() {
 
         {/* Active Screen */}
         <View style={styles.screenArea}>
-          {activeTab === 'Overview' && (
+          {effectiveTab === 'Overview' && (
             <OverviewScreen
               user={user}
               sme={selectedSme}
@@ -401,17 +422,18 @@ export default function App() {
               fs1Preset={fs1Preset}
             />
           )}
-          {activeTab === 'Invoices' && (
+          {effectiveTab === 'Invoices' && (
             <InvoicesScreen sme={selectedSme} params={committedParams} />
           )}
-          {activeTab === 'Scenarios' && (
+          {effectiveTab === 'Scenarios' && (
             <ScenariosScreen
+              user={user}
               sme={selectedSme}
               params={committedParams}
               onOpenOpeningSheet={() => setOpeningSheetVisible(true)}
             />
           )}
-          {activeTab === 'BankPilot' && (
+          {effectiveTab === 'BankPilot' && isBankAnalyst && (
             <BankPilotScreen
               smes={smes}
               smesLoading={smesLoading}
@@ -421,10 +443,10 @@ export default function App() {
           )}
         </View>
 
-        {/* Crisp White Bottom 4-Tab Bar */}
+        {/* Crisp White Bottom Role-Scoped Tab Bar */}
         <View style={styles.tabBar}>
-          {TABS.map((tab) => {
-            const active = activeTab === tab.id;
+          {visibleTabs.map((tab) => {
+            const active = effectiveTab === tab.id;
             const isBankPilot = tab.id === 'BankPilot';
             const activeColor = isBankPilot ? COLORS.emerald : COLORS.cobalt;
             const activeBg = isBankPilot ? COLORS.emeraldSoft : COLORS.cobaltSoft;

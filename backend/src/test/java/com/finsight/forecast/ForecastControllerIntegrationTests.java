@@ -3,16 +3,19 @@ package com.finsight.forecast;
 import com.finsight.FinancialRecordRepository;
 import com.finsight.PostgresTestSupport;
 import com.finsight.api.DownstreamServiceException;
+import com.finsight.auth.UserSmeRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -38,16 +41,23 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
     private ForecastClient forecastClient;
 
     private long smeId;
+    private String ownerEmail;
+    private String authHeader;
 
     @BeforeEach
     void setUp() {
         smeId = records.createSme("Forecast Controller Fixture", "USD");
         records.recordTransaction(smeId, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("120.50"));
         records.recordTransaction(smeId, "USD", LocalDate.of(2024, 1, 2), "OUTFLOW", "SUPPLIER_PAYMENT", new BigDecimal("20.00"));
+        ownerEmail = "forecast-owner-" + UUID.randomUUID() + "@test.local";
+        TestPrincipal owner = createUserAndToken(ownerEmail, "Forecast Owner", "SME_OWNER");
+        assignSme(owner.profile().id(), smeId, UserSmeRepository.ROLE_OWNER);
+        authHeader = owner.authorizationHeader();
     }
 
     @AfterEach
     void cleanUp() {
+        deleteUsersByEmails(List.of(ownerEmail));
         for (String table : List.of("scenario_inputs", "financial_transactions", "scenarios", "invoices")) {
             jdbc.update("DELETE FROM " + table + " WHERE sme_id = ?", smeId);
         }
@@ -88,6 +98,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
         when(forecastClient.forecast(any())).thenReturn(downstream);
 
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -157,6 +168,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
         when(forecastClient.forecast(any())).thenReturn(downstream);
 
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -177,6 +189,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
     void rejectsInvalidParametersBeforeCallingForecastClient() throws Exception {
         // Missing required param
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("currency", "USD")
                         .param("endDate", "2024-01-03"))
@@ -187,6 +200,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
 
         // Fractional minor units
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "100.123")
                         .param("currency", "USD")
@@ -196,6 +210,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
 
         // Unsupported currency
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "JPY")
@@ -205,6 +220,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
 
         // Currency mismatch against SME
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "EUR")
@@ -214,6 +230,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
 
         // Reversed dates
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-05")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -223,6 +240,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
 
         // Unsupported model
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -231,9 +249,10 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
 
-        // Invalid horizons (duplicates, out-of-range, blank, non-numeric)
-        for (String badHorizons : List.of("7,7", "0", "366", "", "7,abc")) {
+        // Invalid horizons (duplicates, out-of-range, blank, non-numeric, >10 horizons)
+        for (String badHorizons : List.of("7,7", "0", "366", "", "7,abc", "1,2,3,4,5,6,7,8,9,10,11")) {
             mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                             .param("openingDate", "2024-01-01")
                             .param("openingAmount", "5000.00")
                             .param("currency", "USD")
@@ -247,15 +266,16 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
     }
 
     @Test
-    void returns404ForUnknownSme() throws Exception {
+    void returns403ForUnknownOrUnassignedSme() throws Exception {
         mockMvc.perform(get("/api/smes/{smeId}/forecast", 999999L)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
                         .param("endDate", "2024-01-03"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("NOT_FOUND"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("FORBIDDEN"))
                 .andExpect(jsonPath("$.path").value("/api/smes/999999/forecast"));
 
         verifyNoInteractions(forecastClient);
@@ -269,6 +289,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
                 "Insufficient history for model 'drift_calendar' at max horizon 30: requires at least 109 consecutive daily observations, received 3"));
 
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -289,6 +310,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
                 "Forecasting service is unavailable or timed out"));
 
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -359,6 +381,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
         when(forecastClient.forecast(any())).thenReturn(invoiceAwareDownstream);
 
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -402,6 +425,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
         when(forecastClient.forecast(any())).thenReturn(ensembleDownstream);
 
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -460,6 +484,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
         when(forecastClient.forecast(any())).thenReturn(invoiceAwareDownstream);
 
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
@@ -495,6 +520,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
         when(forecastClient.forecast(any())).thenReturn(gbdtDownstream);
 
         mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, authHeader)
                         .param("openingDate", "2024-01-01")
                         .param("openingAmount", "5000.00")
                         .param("currency", "USD")
