@@ -20,6 +20,15 @@ Both `forecasting/experiments/cash_flow_models.py` (`CM1`) and `forecasting/expe
 
 ## Models Evaluated
 
+### `CB1` Reference Baselines (`cash_flow_baseline.py`)
+
+0. **Weekly Seasonal Naïve (`weekly_seasonal` in `CB1`):**
+   ```text
+   k = ceil(h / 7)
+   y_hat(t+h | t) = y(t + h - 7*k)
+   ```
+   Repeats the last complete observed 7-day closing-balance pattern (`[t-6, t]`), requiring `7` consecutive calendar observations (`min_history_days = 7`). At `h = 7`, `reference = t` (mathematically identical to `naive`); at `h = 30`, `reference = t - 5` (deliberately avoiding future leakage from `t + 23`). Because cash balance is a cumulative level rather than a stationary weekly flow, `weekly_seasonal` underperforms `naive` at `30d` (pooled `ALL` MAE `6571.685466` vs. `5628.014107` USD, `-16.767395%`; RMSE `7660.742131` vs. `6657.473366` USD, `-15.069813%`; see [CB1 metrics.csv](../forecasting/results/fs1-closing-balance-baseline/metrics.csv) and [forecasting-baseline.md](forecasting-baseline.md)). It is retained as the historical `CB1` reference benchmark and is not exposed on live `POST /forecast`.
+
 ### `CM1` Models (`cash_flow_models.py`)
 
 1. **Naïve Persistence (`naive`):**
@@ -79,7 +88,7 @@ With error `e_i = predicted_i - actual_i`:
 
 ## Holdout Evaluation Results (FS1 / Seed 20261018 / 336 Shared Origins)
 
-All values below are transcribed directly from [metrics.csv](file:///Users/taha/.gemini/antigravity/scratch/FinSight/forecasting/results/fs1-closing-balance-models-v2/metrics.csv) (`Decimal` precision 80, rounded to 6 decimal places via `ROUND_HALF_UP`).
+All values below are transcribed directly from [metrics.csv](../forecasting/results/fs1-closing-balance-models-v2/metrics.csv) (`Decimal` precision 80, rounded to 6 decimal places via `ROUND_HALF_UP`). For reference, `CB1` `weekly_seasonal` (weekly seasonal naïve) matches `naive` identically at `h = 7` and scores worse than `naive` at `h = 30` (`6571.685466` USD pooled MAE, `7660.742131` USD pooled RMSE). Note also that offline benchmark cohorts evaluate horizons `h in {7, 30}` (canonical `336`-origin cohort) and `h in {7, 14, 30, 60}` (`306`-origin cohort); `h = 1` is supported on the live `POST /forecast` endpoint and enters offline evaluation through each SME's 2024 1-step in-sample naïve MAE `MASE` denominator rather than as a separate holdout table.
 
 ### 7-Day Horizon (`2025-01-07` to `2025-12-08`)
 
@@ -141,7 +150,7 @@ All values below are transcribed directly from [metrics.csv](file:///Users/taha/
 
 ## Feature Importances & Ensemble Weight Summary (`results.json`)
 
-Transcribed directly from [results.json](file:///Users/taha/.gemini/antigravity/scratch/FinSight/forecasting/results/fs1-closing-balance-models-v2/results.json):
+Transcribed directly from [results.json](../forecasting/results/fs1-closing-balance-models-v2/results.json):
 
 ### `ensemble_ml` Mean (Min..Max) Adaptive Weights
 - **7-day horizon:** `drift_calendar` `0.356778` (`0.285826..0.428014`), `gbdt_direct` `0.340402` (`0.255570..0.394064`), `invoice_aware_ml` `0.302821` (`0.218223..0.437923`)
@@ -348,7 +357,7 @@ Comparing in-sample training-pair errors on 2024 (`<= 2024-12-31`, fitted at ori
 
 ## Live HTTP Prediction Endpoint (`POST /forecast`)
 
-Implemented in [main.py](file:///Users/taha/.gemini/antigravity/scratch/FinSight/forecasting/app/main.py), keeping `GET /health` unchanged (`{"status": "UP", "service": "forecasting"}`).
+Implemented in [main.py](../forecasting/app/main.py), keeping `GET /health` unchanged (`{"status": "UP", "service": "forecasting"}`).
 
 - **Request JSON:**
   - `currency`: 3-letter uppercase ISO currency code (e.g., `"USD"`).
@@ -357,20 +366,36 @@ Implemented in [main.py](file:///Users/taha/.gemini/antigravity/scratch/FinSight
   - `model`: `"drift_calendar"` (default at API level), `"ridge_lag_calendar"`, `"naive"`, `"gbdt_direct"`, `"invoice_aware_ml"`, or `"ensemble_ml"`.
   - `open_invoices`: optional list of `{direction: "INFLOW" | "OUTFLOW", due_date: "YYYY-MM-DD", outstanding: "<positive 2-decimal string>"}` (required when `model == "invoice_aware_ml"`; optional for `"ensemble_ml"`).
 - **Minimum required history (exact parity between Python `POST /forecast` and Java `/api/smes/{smeId}/forecast/readiness`):**
-  - `CM2` (`gbdt_direct`, `invoice_aware_ml`, `ensemble_ml`): `max(90, 58 + max_horizon) + max_horizon + 19` (`116` days at `7d`, `123` at `14d`, `139` at `30d`, `197` at `60d`).
-  - `CM1` (`drift_calendar`, `ridge_lag_calendar`): `max_horizon + 79` (`86` days at `7d`, `93` at `14d`, `109` at `30d`, `139` at `60d`).
-  - `CM1` (`naive`): `max_horizon + 20` (`27` days at `7d`, `34` at `14d`, `50` at `30d`, `80` at `60d`).
-- **Validation (HTTP 422) & Tenant Isolation:** Rejects missing calendar days, duplicate or reversed dates, fractional minor units (`"100.123"`), non-finite/boolean/null balances, invalid currencies, duplicate/invalid horizons, unknown model names, invalid `open_invoices` entries (non-positive/fractional `outstanding`, bad `due_date`, bad `direction`), missing `open_invoices` for `invoice_aware_ml`, or insufficient history (`422` with clear message naming model, max horizon, required days, and received days). Java `ForecastController`/`ForecastService` enforces authenticated tenant authorization (`401`/`403`), excludes voided transactions, and guarantees real user-created SMEs never mix synthetic FS1 or other-tenant ledger/invoice records into forecast histories or `open_invoices`.
+  - `CM2` (`gbdt_direct`, `invoice_aware_ml`, `ensemble_ml`): `max(90, 58 + max_horizon) + max_horizon + 19` (`110` days at `1d`, `116` days at `7d`, `123` at `14d`, `139` at `30d`, `197` at `60d`).
+  - `CM1` (`drift_calendar`, `ridge_lag_calendar`): `max_horizon + 79` (`80` days at `1d`, `86` days at `7d`, `93` at `14d`, `109` at `30d`, `139` at `60d`).
+  - `CM1` (`naive`): `max_horizon + 20` (`21` days at `1d`, `27` days at `7d`, `34` at `14d`, `50` at `30d`, `80` at `60d`).
+- **Validation (HTTP 422):** Rejects missing calendar days, duplicate or reversed dates, fractional minor units (`"100.123"`), non-finite/boolean/null balances, invalid currencies, duplicate/invalid horizons, unknown model names, invalid `open_invoices` entries (non-positive/fractional `outstanding`, bad `due_date`, bad `direction`), missing `open_invoices` for `invoice_aware_ml`, or insufficient history (`422` with clear message naming model, max horizon, required days, and received days).
 - **Response JSON:** Exact 2-decimal point predictions, `interval_80` (`lower`, `upper`), `interval_95` (`lower`, `upper`), `residual_count`, additive `model` metadata (`uses_open_invoices`, `open_invoice_count`, `active_members`, `ensemble_weights`), and an explicit disclaimer that outputs are conditional mathematical estimates (not solvency proofs or credit/lending decisions).
+
+### Java Bridge, `/forecast/readiness` Gating & Real-vs-Synthetic Tenant Isolation
+
+The Spring Boot backend exposes two tenant-protected endpoints in [ForecastController.java](../backend/src/main/java/com/finsight/forecast/ForecastController.java) backed by [ForecastService.java](../backend/src/main/java/com/finsight/forecast/ForecastService.java):
+
+- **`GET /api/smes/{smeId}/forecast`:**
+  - Enforces `SmeAuthorizationService.requireAuthenticatedUser()`, `requireSmeReadAccess(user, smeId)`, and `RateLimitService.checkForecastRateLimit(user.id())` (`30`/min default).
+  - Resolves opening cash either from explicit query parameters (`openingDate`, `openingAmount`, `currency`) or, when all three are omitted, from the SME's persisted `opening_cash_date` / `opening_cash_amount` (`V6`).
+  - Builds the consecutive daily closing-balance series via `FinancialReportService.dailyCashFlow(...)` (strictly excluding voided transactions), and for `invoice_aware_ml` / `ensemble_ml` extracts point-in-time open invoices (`effectiveStatus != CANCELLED && outstanding > 0`) as of `endDate` via `FinancialReportService.invoiceSummary(smeId, endDate)`.
+- **`GET /api/smes/{smeId}/forecast/readiness`:**
+  - Returns `ForecastReadinessResponse` (`availableHistoryDays`, `recordedTransactionCount`, `minimumHistoryDaysRequired`, `ready`, `maxSupportedHorizon`, `recommendedModel`, `guidance`).
+  - **Cold-start & empty-ledger gating:** Counts non-voided transactions up to `endDate` (`transactionSpanUpTo`). When `recordedTransactionCount == 0`, `ready` is `false`, `maxSupportedHorizon` is `0`, and `recommendedModel` is `null` — even if `openingCashDate` was backdated — preventing synthetic flat-line forecasts on empty SME ledgers.
+  - **Exact inverse horizon bound (`maxSupportedHorizon`):** Mirrors Python's `min_required_history_days_all`: `historyDays - 20` for `naive`, `historyDays - 79` for `drift_calendar`/`ridge_lag_calendar`, and `0` (`< 110`), `min(32, historyDays - 109)` (`110..142`), or `(historyDays - 77) / 2` (`>= 143`) for `CM2`, capped at `365`.
+  - **Model fallback recommendation (`recommendedModel`):** Suggests `"ensemble_ml"` if `availableHistoryDays >= minRequired("ensemble_ml", maxHorizon)`, else `"drift_calendar"`, else `"naive"`, else `null` with explicit guidance to rely on deterministic cash flow and AR/AP aging.
+- **Real SME vs. Synthetic `is_synthetic` Isolation:**
+  - Real `SME_OWNER` accounts only ever read/forecast SMEs explicitly assigned to them in `user_smes` (`is_synthetic = FALSE`), while demo sessions (`AUTH_DEMO_ENABLED=true`) are restricted by `UserSmeRepository` to `smes.is_synthetic = TRUE` (protected by `V5` trigger `smes_immutable_is_synthetic_trg`). Real user-created SMEs never mix synthetic FS1 or other-tenant ledger/invoice rows into forecast `history` or `open_invoices`.
 
 ## Commands & Reproducibility Artifacts
 
 `CM2` artifacts are written to `forecasting/results/fs1-closing-balance-models-v2/`:
-- [metrics.csv](file:///Users/taha/.gemini/antigravity/scratch/FinSight/forecasting/results/fs1-closing-balance-models-v2/metrics.csv)
-- [predictions.csv](file:///Users/taha/.gemini/antigravity/scratch/FinSight/forecasting/results/fs1-closing-balance-models-v2/predictions.csv)
-- [results.json](file:///Users/taha/.gemini/antigravity/scratch/FinSight/forecasting/results/fs1-closing-balance-models-v2/results.json) (includes input CSV/manifest SHA-256 hashes, source file SHA-256 hashes, Python 3.14.10 / `scikit-learn 1.9.1` / `scipy 1.18.1` / `numpy 2.5.5` versions, hyperparameters, feature importances, and ensemble weight summaries)
+- [metrics.csv](../forecasting/results/fs1-closing-balance-models-v2/metrics.csv)
+- [predictions.csv](../forecasting/results/fs1-closing-balance-models-v2/predictions.csv)
+- [results.json](../forecasting/results/fs1-closing-balance-models-v2/results.json) (includes input CSV/manifest SHA-256 hashes, source file SHA-256 hashes, Python 3.14.10 / `scikit-learn 1.9.1` / `scipy 1.18.1` / `numpy 2.5.5` versions, hyperparameters, feature importances, and ensemble weight summaries)
 
-`CM1` artifacts remain preserved in `forecasting/results/fs1-closing-balance-models-v1/`.
+`CM1` artifacts remain preserved in [fs1-closing-balance-models-v1/](../forecasting/results/fs1-closing-balance-models-v1/) and `CB1` artifacts in [fs1-closing-balance-baseline/](../forecasting/results/fs1-closing-balance-baseline/).
 
 ```sh
 forecasting/.venv/bin/python -m pip check
@@ -381,8 +406,9 @@ forecasting/.venv/bin/python -m forecasting.experiments.cash_flow_ml --horizons 
 
 ## Limitations
 
-- Evaluated on 3 synthetic profiles per generator seed (`20261018`, `20261019`, `20261020`); synthetic accuracy does not generalize to real SME bank feeds.
-- `invoice_aware_ml` exhibits significant in-sample overfitting at longer horizons (`30d`: `2.38x` OOS/in-sample MAE ratio; `60d`: `2.96x`) because 87 features are fitted on few independent 60-day windows and open invoices known at `origin` do not capture unissued future invoices due `31–60` days ahead. At `60d`, simple `drift_calendar` and `ridge_lag_calendar` baselines rival or beat ML models on unseen seeds (`20261019`, `20261020`).
-- Live API `open_invoices` mode receives only current open invoices as of `endDate` (not a full historical `InvoiceLedger`), so live `invoice_aware_ml` applies a conservative bounded schedule adjustment over `gbdt_direct` rather than training historical GBDT+Ridge weights on past invoice ledgers.
-- Rolling-origin horizons overlap across consecutive days, so evaluation residuals are serially correlated. Conformal intervals assume local exchangeability of recent rolling residuals and under-cover nominal `95%` targets at `30d`/`60d` under sustained balance drift or regime shifts (dropping to `80.4%` for `ensemble_ml` on `FS1-20261018-A` at `60d`).
-- Predictions are conditional mathematical estimates only and must not be used as solvency proofs, liquidity guarantees, or automated credit/lending decisions.
+- **Insufficient history for newly onboarded SMEs:** Calibrated `CM2` models require at least `116` consecutive daily observations for `7d`, `139` for `30d`, and `197` for `60d` (plus `>= 1` non-voided transaction); `CM1` requires `86`/`109`/`139` days, and `naive` requires `27`/`50`/`80` days. New real SMEs below those thresholds are gated out by `/forecast/readiness` and must rely on deterministic cash-flow ledgers and AR/AP aging until sufficient history accumulates.
+- **Regime shifts & non-stationarity:** Rolling-origin horizons overlap across consecutive days, so evaluation residuals are serially correlated. Split-conformal intervals assume local exchangeability of recent rolling residuals and under-cover nominal `95%` targets at `30d`/`60d` under sustained balance growth or regime shifts (dropping to `80.4%` for `ensemble_ml` on `FS1-20261018-A` at `60d`). Sudden structural breaks (new major contracts, lost customers, macro shocks) are not anticipated by lag/calendar features.
+- **Overfitting at longer horizons (`invoice_aware_ml`):** `invoice_aware_ml` exhibits significant in-sample overfitting at `30d` (`2.38x` OOS/in-sample MAE ratio) and `60d` (`2.96x`) because `87` features are fitted on few independent 60-day blocks and open invoices known at `origin` do not capture unissued future invoices due `31–60` days ahead. At `60d`, simple `drift_calendar` and `ridge_lag_calendar` baselines rival or beat ML models on unseen seeds (`20261019`, `20261020`).
+- **Synthetic FS1 vs. real SME feeds:** Evaluation covers 3 deterministic synthetic profiles per generator seed (`20261018`, `20261019`, `20261020`) with zero negative-balance stress days and regular simulated billing cycles. Synthetic accuracy verifies zero-leakage and software correctness; it does not generalize to real SME bank feeds.
+- **Live API `open_invoices` snapshot boundary:** Live `POST /forecast` receives only current open invoices as of `endDate` (not a full historical `InvoiceLedger`), so live `invoice_aware_ml` applies a conservative bounded schedule adjustment over `gbdt_direct` rather than training historical GBDT+Ridge weights on past invoice ledgers.
+- **Decision-support boundary:** Predictions are conditional mathematical estimates only and must not be used as solvency proofs, liquidity guarantees, credit scores, or automated lending decisions.

@@ -1,4 +1,4 @@
-# FinSight Security & Authorization Architecture (Phase 1)
+# FinSight & BankPilot Security, Authorization & Governance Architecture (Phases 1–3)
 
 ## 1. Overview
 
@@ -29,8 +29,8 @@ FinSight enforces deny-by-default authentication, role-based access control (`RB
    - When explicitly enabled for development/demo environments (`AUTH_DEMO_ENABLED=true`):
      - Demo sessions have a short TTL (`auth.demo-session-ttl-minutes`, default `30` minutes) and verify existing role parity (`409 DEMO_ACCOUNT_ROLE_MISMATCH` if altered).
      - `demoLogin` purges invalid non-synthetic/mismatched `user_smes` rows before issuing a session, and every read/BankPilot check enforces immutable `is_synthetic = TRUE` isolation (`smes_immutable_is_synthetic_trg` in `V5`).
-     - Demo sessions are read-only (`403 FORBIDDEN` on scenario mutations) and force BankPilot Copilot onto `DETERMINISTIC_COPILOT` so demo sessions never consume external Gemini quota.
-     - **Immutable Synthetic Marker (`V5` Completed):** `V5__immutable_synthetic_sme_marker.sql` replaced temporary `SYNTHETIC FS1-%` name-prefix checks with an immutable `smes.is_synthetic BOOLEAN NOT NULL DEFAULT FALSE` column protected by database trigger `smes_immutable_is_synthetic_trg`. User-created SMEs always default to `FALSE` and cannot be flagged `TRUE` by user input or updates.
+     - Demo sessions are read-only (`403 FORBIDDEN` on SME/ledger/scenario mutations) and force BankPilot Copilot onto `DETERMINISTIC_COPILOT` (`BankPilotCopilotController` passes `AuthService.isDemoEmail(user.email())` to `BankPilotCopilotService.chat(...)`), guaranteeing demo sessions never invoke external Gemini APIs even when `GEMINI_API_KEY` is configured. Verified by [BankPilotCopilotDemoEnforcementTests.java](../backend/src/test/java/com/finsight/bankpilot/BankPilotCopilotDemoEnforcementTests.java).
+     - **Immutable Synthetic Marker (`V5` Completed):** [V5__immutable_synthetic_sme_marker.sql](../database/migrations/V5__immutable_synthetic_sme_marker.sql) replaced temporary `SYNTHETIC FS1-%` name-prefix checks with an immutable `smes.is_synthetic BOOLEAN NOT NULL DEFAULT FALSE` column protected by database trigger `smes_immutable_is_synthetic_trg`. User-created SMEs always default to `FALSE` and cannot be flagged `TRUE` by user input or updates.
 
 5. **Client Token Storage:**
    - **Mobile (`mobile/src/api/mobileApi.js`):** Tokens are stored in `expo-secure-store` (iOS Keychain / Android Keystore). Any legacy plaintext `AsyncStorage` token is migrated to `SecureStore` on startup and removed from `AsyncStorage`. Logout deletes both.
@@ -52,7 +52,7 @@ FinSight enforces deny-by-default authentication, role-based access control (`RB
   - Registered strictly inside `SecurityFilterChain` (`FilterRegistrationBean.setEnabled(false)` disables duplicate servlet container registration). Validates `Authorization: Bearer <token>` via `AuthService.authenticateBearerHeader(...)` and populates Spring `SecurityContextHolder` with `UserProfile` principal and `ROLE_<role>` authority on protected endpoints (`permitAll` health/login/register/demo routes skip header validation so stale client tokens never block login or health checks).
 
 - **Centralized Multi-Tenant Policy (`SmeAuthorizationService.java`):**
-  - Every SME controller (`FinancialApiController`, `ForecastController`, `ScenarioController`, `BankPilotCopilotController`) calls `SmeAuthorizationService` before touching SME financial records.
+  - Every SME controller (`FinancialApiController`, `SmeManagementController`, `InvoiceManagementController`, `TransactionManagementController`, `ForecastController`, `ScenarioController`, `BankPilotCopilotController`) calls `SmeAuthorizationService` before touching SME financial records.
   - `GET /api/smes` queries `user_smes` for the authenticated user and returns **only** explicitly assigned SMEs.
   - **Anti-enumeration 401/403/404 policy:**
     - `401 UNAUTHORIZED`: Missing, invalid, expired, or revoked Bearer token.
@@ -78,17 +78,20 @@ Existing/unassigned SMEs are **never** automatically assigned to registered user
 
 ## 5. Role Permission Matrix
 
-| Capability / Endpoint | Unauthenticated | `SME_OWNER` (Assigned `OWNER`) | `SME_OWNER` (Unassigned) | `BANK_ANALYST` (Assigned `ASSIGNED_ANALYST`) | `BANK_ANALYST` (Unassigned) | Demo Session (`SYNTHETIC FS1-*` only) |
+| Capability / Endpoint | Unauthenticated | `SME_OWNER` (Assigned `OWNER`) | `SME_OWNER` (Unassigned) | `BANK_ANALYST` (Assigned `ASSIGNED_ANALYST`) | `BANK_ANALYST` (Unassigned) | Demo Session (`is_synthetic = TRUE` only) |
 | --- | --- | --- | --- | --- | --- | --- |
 | `GET /api/health`, `/api/health/database` | `200` | `200` | `200` | `200` | `200` | `200` |
 | `POST /api/auth/register` (`SME_OWNER`) | `201` | `201` | `201` | `201` | `201` | `201` |
 | `POST /api/auth/register` (`BANK_ANALYST`) | `403` | `403` | `403` | `403` | `403` | `403` |
 | `POST /api/auth/demo` | `403` (default off) | `403` (default off) | `403` (default off) | `403` (default off) | `403` (default off) | `200` when `AUTH_DEMO_ENABLED=true` |
 | `GET /api/smes` | `401` | Own SMEs only | `[]` | Assigned SMEs only | `[]` | Synthetic FS1 SMEs only |
-| `GET /api/smes/{id}/cash-flow`, `/invoices/summary`, `/transactions`, `/forecast` | `401` | `200` | `403` | `200` | `403` | `200` (synthetic only; `403` on real SMEs) |
+| `POST /api/smes` | `401` | `201` (`is_synthetic=FALSE`) | `201` (`is_synthetic=FALSE`) | **`403`** | **`403`** | **`403`** (read-only) |
+| `PATCH /api/smes/{id}`, `POST .../archive`, `PUT .../opening-balance` | `401` | `200` (real SME only) | `403` | **`403`** | `403` | **`403`** (read-only) |
+| `GET /api/smes/{id}/cash-flow`, `/invoices/**`, `/aging`, `/summary`, `/transactions`, `/forecast`, `/forecast/readiness` | `401` | `200` | `403` | `200` | `403` | `200` (synthetic only; `403` on real SMEs) |
+| `POST/PATCH/POST cancel` on `/invoices`, `/payments`, `/transactions` | `401` | `200` / `201` (real active SME only) | `403` | **`403`** | `403` | **`403`** (read-only) |
 | `GET /api/smes/{id}/scenarios`, `POST .../simulate` | `401` | `200` | `403` | `200` | `403` | `200` (synthetic only) |
-| `POST /api/smes/{id}/scenarios`, `DELETE .../{scenarioId}` | `401` | `201` / `204` | `403` | **`403`** | `403` | **`403`** (read-only) |
-| `POST /api/smes/{id}/bankpilot/chat` | `401` | **`403`** | `403` | `200` | **`403`** | `200` (Analyst demo on synthetic only) |
+| `POST /api/smes/{id}/scenarios`, `DELETE .../{scenarioId}` | `401` | `201` / `204` (real SME only) | `403` | **`403`** | `403` | **`403`** (read-only) |
+| `POST /api/smes/{id}/bankpilot/chat` | `401` | **`403`** | `403` | `200` | **`403`** | `200` (Analyst demo on synthetic only, deterministic mode) |
 
 ## 6. BankPilot Copilot & Input Security
 
@@ -101,18 +104,23 @@ Existing/unassigned SMEs are **never** automatically assigned to registered user
     - `forecastUserStore`: `forecast.rate-limit-per-minute` (default `30`/min per `userId`) on `/forecast`.
   - Scheduled cleanup (`rate-limit.cleanup-interval-ms`, default `300000` ms) and throttled expiry sweeps (`>= 5000` ms cooldown inside `capacityLock`) prevent repeated full-table scans under flood traffic.
   - Unverified `X-Forwarded-For` headers are **never** read (`server.forward-headers-strategy` is unset). If deployed behind a trusted reverse proxy/load balancer, operators must configure `server.forward-headers-strategy=NATIVE` (or `FRAMEWORK`) alongside `server.tomcat.remoteip.internal-proxies` matching only trusted proxy CIDRs so `getRemoteAddr()` reflects real client IPs without collapsing all users into one proxy bucket.
-- **Conversation & Prompt Injection Controls:**
-  - Accepts **only** `"user"` role messages (`1..10` messages, `<= 2000` chars each, `<= 8000` combined chars). Client-supplied `"assistant"` / `"model"` / `"system"` turns are rejected with `400 BAD_REQUEST`.
-  - `system_instruction` is strictly static (untrusted SME names and invoice references are never interpolated into instructions); serialized JSON evidence inside `<verified_ledger_evidence>...</verified_ledger_evidence>` encodes `<` and `>` as `\u003c` and `\u003e` so untrusted text cannot break out of evidence delimiters.
-  - `GeminiCopilotClient` enforces HTTPS for non-loopback `baseUrl`, sends `x-goog-api-key` via header, sets `maxOutputTokens` (default `1024`, max `8192`), and logs only exception class names on failure before falling back to `DETERMINISTIC_COPILOT`.
-  - *Limitation:* `PROHIBITED_OUTPUT_PATTERNS` is a defense-in-depth phrase filter only and does not constitute complete AI safety or semantic compliance verification.
+- **Conversation, Prompt Injection & Evidence Grounding Controls (`BankPilotCopilotService.java` & `GeminiCopilotClient.java`):**
+  - **Role-forging prevention & input bounds:** Accepts **only** `"user"` role messages (`1..10` messages, `1..2000` chars each, `<= 8000` combined chars). Client-supplied `"assistant"` / `"model"` / `"system"` turns are rejected with `400 BAD_REQUEST`.
+  - **Instruction-override & delimiter-injection rejection:** `INSTRUCTION_OVERRIDE_PATTERNS` rejects prompts attempting to ignore/override instructions, reveal system/developer prompts, inject `<verified_ledger_evidence>` / `</verified_ledger_evidence>` tags, or forge `system:` / `developer:` / `assistant:` line prefixes (`400 BAD_REQUEST`).
+  - **Static `system_instruction` & delimiter escaping:** `buildSystemPrompt()` is strictly static (untrusted SME names and invoice references are never interpolated into instructions); `sanitizeUntrustedText` strips control characters and bounds field lengths (`smeName <= 200`, serialized envelope `<= 16000`); `encodeEvidenceDelimiters` encodes `<` and `>` as `\u003c` and `\u003e` inside `<verified_ledger_evidence>...</verified_ledger_evidence>` so untrusted ledger strings cannot break out of evidence delimiters.
+  - **Strict governance boundaries & output grounding (`isCleanAndGroundedAiDraft` / `isGroundedInEvidence`):**
+    - Both system prompts and post-generation checks forbid credit scores, risk grades/ratings, default probabilities, creditworthiness assessments, or automated loan approval/rejection recommendations; every response carries `ADVISORY_NOTICE` stating human analysts retain full decision accountability.
+    - If the latest user prompt contains prohibited underwriting phrases, Gemini is bypassed immediately and `DETERMINISTIC_COPILOT` responds with an explicit human-in-the-loop boundary statement.
+    - Any Gemini `AiDraft` containing `PROHIBITED_OUTPUT_PATTERNS`, unverified monetary numbers (outside verified evidence amounts, exact derived deltas, or echoed prompt amounts), unverified `INV-*` invoice references, or lacking at least one concrete evidence anchor is rejected and falls back automatically to `DETERMINISTIC_COPILOT`.
+  - **`GeminiCopilotClient` transport & output limits:** Enforces HTTPS for non-loopback `baseUrl` (loopback `http://127.0.0.1` / `localhost` permitted for local testing), sends `x-goog-api-key` via header, sets `temperature: 0.2`, `responseMimeType: "application/json"`, `maxOutputTokens` (`1..8192`, default `1024`), connect/read timeouts (`3000ms` / `15000ms`), and logs only exception class names on failure before falling back to `DETERMINISTIC_COPILOT`.
+  - *Limitation:* `PROHIBITED_OUTPUT_PATTERNS` and `INSTRUCTION_OVERRIDE_PATTERNS` are defense-in-depth lexical filters only and do not constitute complete semantic AI safety verification.
 - **Monetary & Scenario Input Safety:**
   - `MoneyCodec.parseExact` validates strings with a linear-time plain-decimal regex (`^[+-]?(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$`, max length 32) and bounds scale/magnitude before `BigDecimal.setScale(2, RoundingMode.UNNECESSARY)`, rejecting `1E+10000000`, `1e2`, `NaN`, `Infinity`, and fractional minor units.
   - `ScenarioService` caps `inputs` at `50` items per scenario.
 
 ## 7. Administrative Provisioning CLI
 
-Because public registration cannot create `BANK_ANALYST` accounts or grant SME access, administrators provision accounts and `user_smes` assignments locally using [scripts/admin_provision.sh](file:///Users/saadichehdlina/Desktop/FinSight-main/scripts/admin_provision.sh) (`AdminProvisioningCli.java`):
+Because public registration cannot create `BANK_ANALYST` accounts or grant SME access, administrators provision accounts and `user_smes` assignments locally using [scripts/admin_provision.sh](../scripts/admin_provision.sh) (`AdminProvisioningCli.java`, which rejects superuser DB roles, non-loopback/non-`finsight_app` DB targets, and reserved demo emails, and reads passwords via `PROVISION_PASSWORD` or interactive `Console.readPassword`):
 
 ```sh
 # Build the backend JAR once
@@ -146,14 +154,14 @@ PROVISION_PASSWORD='StrongAnalystPassword!' ./scripts/admin_provision.sh create-
 ## 8. Running Security & Verification Tests
 
 ```sh
-# Backend unit + PostgreSQL security & integration tests (authentication always enabled)
-set -a; source .env; set +a
-JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home bash -c 'cd backend && ./mvnw test'
+# Backend unit + PostgreSQL security & integration tests (161 tests across 21 classes on commit 22d168d)
+set -a && source .env && set +a
+cd backend && JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./mvnw test
 
-# Frontend security & UI tests
-npm --prefix frontend test
+# Frontend security & UI tests (55 tests across 11 files)
+npm --prefix frontend test -- --maxWorkers=1
 
-# Mobile security & SecureStore tests
+# Mobile security & SecureStore tests (50 tests across 8 suites)
 npm --prefix mobile test
 ```
 
