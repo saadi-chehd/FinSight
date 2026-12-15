@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { getFriendlyErrorMessage } from '../api/mobileApi';
 import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY, monoFont, tabularNums } from '../theme';
 import { getFs1PresetForSme, isSyntheticSme, validateOpeningParams } from '../utils/money';
 import Badge from './Badge';
@@ -83,7 +84,7 @@ export function OpeningCashSheet({
     try {
       await onApply?.(check.normalized, { persistOpening });
     } catch (err) {
-      setSubmitError(err?.message || 'Unable to save opening cash balance.');
+      setSubmitError(getFriendlyErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -269,6 +270,12 @@ export function OpeningCashSheet({
                 ) : null}
               </View>
             </View>
+
+            {!canPersist && !synthetic ? (
+              <Text style={TYPOGRAPHY.caption}>
+                Read-only inspection window: applying updates this session&apos;s view without modifying stored SME records.
+              </Text>
+            ) : null}
 
             {submitError ? <Text style={styles.errorText}>{submitError}</Text> : null}
 

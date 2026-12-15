@@ -44,6 +44,10 @@ export function OverviewScreen({
   user,
   sme,
   params,
+  refreshKey = 0,
+  smesLoading = false,
+  smesError = null,
+  onRefreshSmes,
   canCreateSme = false,
   onOpenCreateSme,
   onOpenOpeningSheet,
@@ -54,7 +58,7 @@ export function OverviewScreen({
   const [cashFlowLoading, setCashFlowLoading] = useState(false);
   const [cashFlowError, setCashFlowError] = useState(null);
   const [cashFlowNonce, setCashFlowNonce] = useState(0);
-  const [summaryData, setSummaryData] = useState(null);
+  const [summaryState, setSummaryState] = useState({ key: null, data: null });
 
   const [model, setModel] = useState('ensemble_ml');
   const [horizons, setHorizons] = useState('7,30');
@@ -80,6 +84,7 @@ export function OverviewScreen({
       : null;
 
   const cashFlowReport = cashFlowState.key === requestKey ? cashFlowState.data : null;
+  const summaryData = summaryState.key === requestKey ? summaryState.data : null;
   const forecast = forecastState.key === requestKey ? forecastState.data : null;
 
   const historyDays = forecast?.historyDays ?? (cashFlowReport?.days?.length || null);
@@ -89,6 +94,7 @@ export function OverviewScreen({
   useEffect(() => {
     if (!requestKey) {
       setCashFlowState({ key: null, data: null });
+      setSummaryState({ key: null, data: null });
       setCashFlowError(null);
       setCashFlowLoading(false);
       return undefined;
@@ -118,14 +124,14 @@ export function OverviewScreen({
 
     getFinancialSummary(smeId, { asOfDate: endDate, openingDate, openingAmount, currency }, controller.signal)
       .then((sumRes) => {
-        if (!controller.signal.aborted) setSummaryData(sumRes);
+        if (!controller.signal.aborted) setSummaryState({ key: requestKey, data: sumRes });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setSummaryData(null);
+        if (!controller.signal.aborted) setSummaryState({ key: requestKey, data: null });
       });
 
     return () => controller.abort();
-  }, [requestKey, smeId, openingDate, openingAmount, currency, endDate, cashFlowNonce]);
+  }, [requestKey, smeId, openingDate, openingAmount, currency, endDate, cashFlowNonce, refreshKey]);
 
   // Fetch conditional forecast independently so 503/422 errors never block cash flow.
   useEffect(() => {
@@ -191,6 +197,7 @@ export function OverviewScreen({
     horizons,
     effectiveModel,
     forecastNonce,
+    refreshKey,
   ]);
 
   const handleSelectHorizonsPreset = useCallback(
@@ -278,8 +285,49 @@ export function OverviewScreen({
   const reportCurrency = cashFlowReport?.opening?.currency || currency;
   const heroParts = kpis ? splitMoneyParts(kpis.endingClosing, reportCurrency) : null;
 
-  if (!sme || !params) {
-    if (!sme && canCreateSme && typeof onOpenCreateSme === 'function') {
+  if (!sme) {
+    if (smesLoading) {
+      return (
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.emptyContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <GlassCard style={styles.loadingCard}>
+            <ActivityIndicator size="small" color={COLORS.cobalt} />
+            <Text style={styles.loadingText}>Loading authorized SMEs…</Text>
+          </GlassCard>
+        </ScrollView>
+      );
+    }
+    if (smesError) {
+      return (
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.emptyContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <GlassCard tone="danger" padding={20}>
+            <View style={styles.errorHeader}>
+              <Ionicons name="alert-circle-outline" size={20} color={COLORS.danger} />
+              <Text style={styles.errorTitle}>Unable to load SMEs</Text>
+            </View>
+            <Text style={styles.errorBody}>{smesError}</Text>
+            {typeof onRefreshSmes === 'function' && (
+              <Pressable
+                style={({ pressed }) => [styles.retryBtn, pressed && styles.btnPressed]}
+                onPress={onRefreshSmes}
+                accessibilityRole="button"
+              >
+                <Ionicons name="refresh-outline" size={16} color={COLORS.textPrimary} />
+                <Text style={styles.retryBtnText}>Retry</Text>
+              </Pressable>
+            )}
+          </GlassCard>
+        </ScrollView>
+      );
+    }
+    if (canCreateSme && typeof onOpenCreateSme === 'function') {
       return (
         <ScrollView
           style={styles.scroll}
@@ -307,6 +355,41 @@ export function OverviewScreen({
         </ScrollView>
       );
     }
+    const isAnalyst = user?.role === 'BANK_ANALYST';
+    return (
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.emptyContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <GlassCard tone="default" padding={20}>
+          <View style={styles.emptyIconWrap}>
+            <Ionicons name="business-outline" size={26} color={COLORS.cobalt} />
+          </View>
+          <Text style={styles.emptyTitle}>
+            {isAnalyst ? 'No Assigned SMEs for Audit' : 'No SME Workspace Selected'}
+          </Text>
+          <Text style={styles.emptyBody}>
+            {isAnalyst
+              ? 'No SMEs are currently assigned to your analyst account for read-only audit. Ask an administrator to assign SME access or tap Refresh.'
+              : 'No SME workspace is currently available. Tap Refresh to check again.'}
+          </Text>
+          {typeof onRefreshSmes === 'function' && (
+            <Pressable
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.btnPressed]}
+              onPress={onRefreshSmes}
+              accessibilityRole="button"
+            >
+              <Ionicons name="refresh-outline" size={16} color={COLORS.textPrimary} />
+              <Text style={styles.retryBtnText}>Refresh SMEs</Text>
+            </Pressable>
+          )}
+        </GlassCard>
+      </ScrollView>
+    );
+  }
+
+  if (!params) {
     return (
       <ScrollView
         style={styles.scroll}
@@ -533,7 +616,12 @@ export function OverviewScreen({
               <View style={styles.kpiRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.kpiLabel}>Receivables Open</Text>
-                  <Text style={[styles.kpiValue, styles.textPositive]} numberOfLines={1}>
+                  <Text
+                    style={[styles.kpiValue, styles.textPositive]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
                     {formatMoneyDisplay(summaryData.receivablesOutstanding, reportCurrency)}
                   </Text>
                   <Text style={styles.kpiMeta}>
@@ -542,7 +630,12 @@ export function OverviewScreen({
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.kpiLabel}>Payables Open</Text>
-                  <Text style={styles.kpiValue} numberOfLines={1}>
+                  <Text
+                    style={styles.kpiValue}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
                     {formatMoneyDisplay(summaryData.payablesOutstanding, reportCurrency)}
                   </Text>
                   <Text style={styles.kpiMeta}>
@@ -1213,6 +1306,7 @@ const styles = StyleSheet.create({
   },
   intervalRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
@@ -1225,6 +1319,8 @@ const styles = StyleSheet.create({
   intervalRange: {
     fontSize: 12.5,
     color: COLORS.textSecondary,
+    flexShrink: 1,
+    textAlign: 'right',
     ...tabularNums,
   },
   disclaimerWrap: {

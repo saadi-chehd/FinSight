@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -164,7 +166,16 @@ function DirectionSummaryCard({ title, subtitle, direction, totals, currency }) 
   );
 }
 
-export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged }) {
+export function InvoicesScreen({
+  sme,
+  params,
+  canWrite = false,
+  isAnalystReadOnly = false,
+  canCreateSme = false,
+  onOpenCreateSme,
+  refreshKey = 0,
+  onDataChanged,
+}) {
   const [section, setSection] = useState('summary');
 
   const defaultAsOfDate = params?.endDate || '';
@@ -220,10 +231,16 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
   const [txModalError, setTxModalError] = useState(null);
   const [txSaving, setTxSaving] = useState(false);
   const [mutationError, setMutationError] = useState(null);
+  const [mutationSuccess, setMutationSuccess] = useState(null);
+  const [confirmCancelId, setConfirmCancelId] = useState(null);
+  const [busyInvoiceId, setBusyInvoiceId] = useState(null);
+  const [confirmVoidId, setConfirmVoidId] = useState(null);
+  const [busyTxId, setBusyTxId] = useState(null);
 
   const summaryAbortRef = useRef(null);
   const txAbortRef = useRef(null);
   const prevSmeIdRef = useRef(sme?.id ?? null);
+  const prevRefreshKeyRef = useRef(refreshKey);
   const prevDefaultsRef = useRef({
     asOfDate: defaultAsOfDate,
     from: defaultFrom,
@@ -343,6 +360,14 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
       setTxDirectionFilter('ALL');
       setVisibleTxCount(TX_PAGE_SIZE);
 
+      setMutationError(null);
+      setMutationSuccess(null);
+      setConfirmCancelId(null);
+      setConfirmVoidId(null);
+      setInvModalVisible(false);
+      setPayInv(null);
+      setTxModalVisible(false);
+
       setAsOfDate(defaultAsOfDate);
       setFromDate(defaultFrom);
       setToDate(defaultTo);
@@ -381,6 +406,32 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
       loadTransactions(defaultFrom, defaultTo);
     }
   }, [sme?.id, defaultFrom, defaultTo, loadTransactions]);
+
+  // Refresh active datasets when user triggers manual header refresh
+  useEffect(() => {
+    if (refreshKey === prevRefreshKeyRef.current) return;
+    prevRefreshKeyRef.current = refreshKey;
+    if (!sme?.id) return;
+    if (isValidIsoDate(asOfDate.trim())) {
+      loadSummary(asOfDate.trim());
+    }
+    loadTransactions(fromDate, toDate);
+  }, [refreshKey, sme?.id, asOfDate, fromDate, toDate, loadSummary, loadTransactions]);
+
+  const refreshAfterMutation = useCallback(
+    ({ targetAsOf } = {}) => {
+      const effectiveAsOf = String(targetAsOf ?? asOfDate ?? '').trim();
+      if (isValidIsoDate(effectiveAsOf)) {
+        if (effectiveAsOf !== asOfDate) {
+          setAsOfDate(effectiveAsOf);
+        }
+        loadSummary(effectiveAsOf);
+      }
+      loadTransactions(fromDate, toDate);
+      onDataChanged?.();
+    },
+    [asOfDate, fromDate, toDate, loadSummary, loadTransactions, onDataChanged],
+  );
 
   const summaryCurrency = summary?.currency || sme?.currency || 'USD';
   const syntheticSme = isSyntheticSme(sme);
@@ -451,11 +502,29 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.emptyContent}>
         <GlassCard padding={20}>
-          <Text style={TYPOGRAPHY.h2}>Select an SME</Text>
-          <Text style={[TYPOGRAPHY.body, { marginTop: SPACING.sm }]}>
-            Choose an SME from the header selector to inspect invoice aging and recorded ledger
-            transactions.
+          <Text style={TYPOGRAPHY.h2}>
+            {canCreateSme
+              ? 'Create Your First SME'
+              : isAnalystReadOnly
+                ? 'Assigned SME Audit (Read-Only)'
+                : 'Select an SME'}
           </Text>
+          <Text style={[TYPOGRAPHY.body, { marginTop: SPACING.sm }]}>
+            {canCreateSme
+              ? 'Create an SME workspace first to issue invoices, record partial or full payments, and track ledger transactions.'
+              : isAnalystReadOnly
+                ? 'No assigned SME is currently selected. Choose an assigned SME from the header selector to inspect invoice aging and recorded ledger transactions.'
+                : 'Choose an SME from the header selector to inspect invoice aging and recorded ledger transactions.'}
+          </Text>
+          {canCreateSme && typeof onOpenCreateSme === 'function' ? (
+            <Pressable
+              style={({ pressed }) => [styles.primaryBtn, { marginTop: SPACING.md }, pressed && styles.pressed]}
+              onPress={onOpenCreateSme}
+              accessibilityRole="button"
+            >
+              <Text style={styles.primaryBtnText}>Create SME</Text>
+            </Pressable>
+          ) : null}
         </GlassCard>
       </ScrollView>
     );
@@ -474,14 +543,6 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
     setTxValidationError('');
     loadTransactions('', '');
   };
-
-  const refreshAfterMutation = useCallback(() => {
-    if (isValidIsoDate(asOfDate.trim())) {
-      loadSummary(asOfDate.trim());
-    }
-    loadTransactions(fromDate, toDate);
-    onDataChanged?.();
-  }, [asOfDate, fromDate, toDate, loadSummary, loadTransactions, onDataChanged]);
 
   const handleOpenCreateInvoice = () => {
     setInvForm({
@@ -532,20 +593,26 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
 
     setInvSaving(true);
     setInvError(null);
+    setMutationError(null);
     try {
+      const refClean = invForm.reference.trim();
+      const dueClean = invForm.dueDate.trim();
+      const issueClean = invForm.issueDate.trim();
       await createInvoice(sme.id, {
-        reference: invForm.reference.trim(),
+        reference: refClean,
         direction: invForm.direction,
         counterparty: invForm.counterparty.trim() || null,
-        issueDate: invForm.issueDate.trim(),
-        dueDate: invForm.dueDate.trim(),
+        issueDate: issueClean,
+        dueDate: dueClean,
         currency: sme.currency || summaryCurrency,
         subtotal: subCheck.normalized,
         taxAmount: taxCheck.normalized,
         amount: total,
       });
       setInvModalVisible(false);
-      refreshAfterMutation();
+      setMutationSuccess(`Invoice ${refClean} created.`);
+      const nextAsOf = isValidIsoDate(asOfDate.trim()) ? asOfDate.trim() : dueClean || issueClean;
+      refreshAfterMutation({ targetAsOf: nextAsOf });
     } catch (err) {
       setInvError(getFriendlyErrorMessage(err));
     } finally {
@@ -580,7 +647,9 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
     }
     setPaySaving(true);
     setPayError(null);
+    setMutationError(null);
     try {
+      const paidRef = payInv.reference;
       const idempotencyKey = `mob-pay-${payInv.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       await recordInvoicePayment(sme.id, payInv.id, {
         bookedDate: payForm.bookedDate.trim(),
@@ -590,6 +659,9 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
         idempotencyKey,
       });
       setPayInv(null);
+      setMutationSuccess(
+        `Payment of ${formatMoneyDisplay(amtCheck.normalized, summaryCurrency)} recorded for ${paidRef}.`,
+      );
       refreshAfterMutation();
     } catch (err) {
       setPayError(getFriendlyErrorMessage(err));
@@ -601,11 +673,17 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
   const handleCancelInvoice = async (inv) => {
     if (!sme?.id) return;
     setMutationError(null);
+    setMutationSuccess(null);
+    setBusyInvoiceId(inv.id);
     try {
       await cancelInvoice(sme.id, inv.id);
+      setConfirmCancelId(null);
+      setMutationSuccess(`Invoice ${inv.reference} cancelled.`);
       refreshAfterMutation();
     } catch (err) {
       setMutationError(getFriendlyErrorMessage(err));
+    } finally {
+      setBusyInvoiceId(null);
     }
   };
 
@@ -634,6 +712,7 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
     }
     setTxSaving(true);
     setTxModalError(null);
+    setMutationError(null);
     try {
       await createTransaction(sme.id, {
         bookedDate: txForm.bookedDate.trim(),
@@ -645,6 +724,9 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
         idempotencyKey: `mob-tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       });
       setTxModalVisible(false);
+      setMutationSuccess(
+        `Transaction of ${formatMoneyDisplay(amtCheck.normalized, ledgerCurrency)} recorded for ${txForm.bookedDate.trim()}.`,
+      );
       refreshAfterMutation();
     } catch (err) {
       setTxModalError(getFriendlyErrorMessage(err));
@@ -656,11 +738,17 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
   const handleVoidTx = async (tx) => {
     if (!sme?.id) return;
     setMutationError(null);
+    setMutationSuccess(null);
+    setBusyTxId(tx.id);
     try {
       await voidTransaction(sme.id, tx.id, 'Voided from mobile');
+      setConfirmVoidId(null);
+      setMutationSuccess('Transaction voided.');
       refreshAfterMutation();
     } catch (err) {
       setMutationError(getFriendlyErrorMessage(err));
+    } finally {
+      setBusyTxId(null);
     }
   };
 
@@ -746,6 +834,13 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
               >
                 <Text style={styles.primaryBtnText}>+ Create Invoice</Text>
               </Pressable>
+            )}
+
+            {Boolean(mutationSuccess) && (
+              <View style={styles.successBanner}>
+                <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.positive} />
+                <Text style={styles.successBannerText}>{mutationSuccess}</Text>
+              </View>
             )}
 
             {Boolean(mutationError) && <Text style={styles.validationText}>{mutationError}</Text>}
@@ -875,7 +970,9 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                     return (
                       <GlassCard key={inv.id ?? inv.reference} tone={cardTone} padding={16}>
                         <View style={styles.invTopRow}>
-                          <Text style={styles.invRef}>{inv.reference}</Text>
+                          <Text style={styles.invRef} numberOfLines={1}>
+                            {inv.reference}
+                          </Text>
                           <View style={styles.invBadgeGroup}>
                             <Badge tone={directionTone(inv.direction)} label={inv.direction} />
                             <Badge
@@ -906,13 +1003,23 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                         <View style={styles.invAmountsRow}>
                           <View style={styles.invAmtCol}>
                             <Text style={styles.invAmtLabel}>Face</Text>
-                            <Text style={styles.invAmtValue}>
+                            <Text
+                              style={styles.invAmtValue}
+                              numberOfLines={1}
+                              adjustsFontSizeToFit
+                              minimumFontScale={0.75}
+                            >
                               {formatMoneyDisplay(inv.faceAmount, summaryCurrency)}
                             </Text>
                           </View>
                           <View style={styles.invAmtCol}>
                             <Text style={styles.invAmtLabel}>Paid</Text>
-                            <Text style={styles.invAmtValue}>
+                            <Text
+                              style={styles.invAmtValue}
+                              numberOfLines={1}
+                              adjustsFontSizeToFit
+                              minimumFontScale={0.75}
+                            >
                               {formatMoneyDisplay(inv.paidToDate, summaryCurrency)}
                             </Text>
                           </View>
@@ -928,6 +1035,9 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                                     ? styles.textPositive
                                     : null,
                               ]}
+                              numberOfLines={1}
+                              adjustsFontSizeToFit
+                              minimumFontScale={0.75}
                             >
                               {formatMoneyDisplay(inv.outstanding, summaryCurrency)}
                             </Text>
@@ -936,22 +1046,47 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
 
                         {canWrite &&
                         (inv.effectiveStatus === 'UNPAID' || inv.effectiveStatus === 'PARTIALLY_PAID') ? (
-                          <View style={styles.txActionsRow}>
+                          <View style={styles.txActionsWrapRow}>
                             <Pressable
                               style={({ pressed }) => [styles.primaryBtn, { flex: 1, marginTop: SPACING.sm }, pressed && styles.pressed]}
                               onPress={() => handleOpenPay(inv)}
+                              disabled={busyInvoiceId === inv.id}
                               accessibilityRole="button"
                             >
                               <Text style={styles.primaryBtnText}>Record Payment</Text>
                             </Pressable>
                             {inv.effectiveStatus === 'UNPAID' ? (
-                              <Pressable
-                                style={({ pressed }) => [styles.secondaryBtn, { marginTop: SPACING.sm }, pressed && styles.pressed]}
-                                onPress={() => handleCancelInvoice(inv)}
-                                accessibilityRole="button"
-                              >
-                                <Text style={styles.secondaryBtnText}>Cancel</Text>
-                              </Pressable>
+                              confirmCancelId === inv.id ? (
+                                <View style={styles.inlineConfirmRow}>
+                                  <Pressable
+                                    style={({ pressed }) => [styles.dangerBtn, { marginTop: SPACING.sm }, pressed && styles.pressed]}
+                                    onPress={() => handleCancelInvoice(inv)}
+                                    disabled={busyInvoiceId === inv.id}
+                                    accessibilityRole="button"
+                                  >
+                                    <Text style={styles.dangerBtnText}>
+                                      {busyInvoiceId === inv.id ? 'Cancelling…' : 'Confirm'}
+                                    </Text>
+                                  </Pressable>
+                                  <Pressable
+                                    style={({ pressed }) => [styles.secondaryBtn, { marginTop: SPACING.sm }, pressed && styles.pressed]}
+                                    onPress={() => setConfirmCancelId(null)}
+                                    disabled={busyInvoiceId === inv.id}
+                                    accessibilityRole="button"
+                                  >
+                                    <Text style={styles.secondaryBtnText}>Keep</Text>
+                                  </Pressable>
+                                </View>
+                              ) : (
+                                <Pressable
+                                  style={({ pressed }) => [styles.secondaryBtn, { marginTop: SPACING.sm }, pressed && styles.pressed]}
+                                  onPress={() => setConfirmCancelId(inv.id)}
+                                  disabled={Boolean(busyInvoiceId)}
+                                  accessibilityRole="button"
+                                >
+                                  <Text style={styles.secondaryBtnText}>Cancel</Text>
+                                </Pressable>
+                              )
                             ) : null}
                           </View>
                         ) : null}
@@ -1053,6 +1188,13 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
               </Pressable>
             )}
 
+            {Boolean(mutationSuccess) && (
+              <View style={styles.successBanner}>
+                <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.positive} />
+                <Text style={styles.successBannerText}>{mutationSuccess}</Text>
+              </View>
+            )}
+
             {Boolean(mutationError) && <Text style={styles.validationText}>{mutationError}</Text>}
           </GlassCard>
 
@@ -1089,13 +1231,23 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                 <View style={styles.stripRow}>
                   <View style={styles.stripCell}>
                     <Text style={styles.stripLabel}>Inflows</Text>
-                    <Text style={[styles.stripVal, styles.textPositive]} numberOfLines={1}>
+                    <Text
+                      style={[styles.stripVal, styles.textPositive]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.72}
+                    >
                       {formatMoneyDisplay(txStrip.inflows, ledgerCurrency)}
                     </Text>
                   </View>
                   <View style={styles.stripCell}>
                     <Text style={styles.stripLabel}>Outflows</Text>
-                    <Text style={styles.stripVal} numberOfLines={1}>
+                    <Text
+                      style={styles.stripVal}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.72}
+                    >
                       {formatMoneyDisplay(txStrip.outflows, ledgerCurrency)}
                     </Text>
                   </View>
@@ -1111,6 +1263,8 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                             : null,
                       ]}
                       numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.72}
                     >
                       {formatMoneyDisplay(txStrip.net, ledgerCurrency, { showSign: true })}
                     </Text>
@@ -1202,13 +1356,37 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                           </Text>
                         </View>
                         {canWrite && !tx.voidedAt ? (
-                          <Pressable
-                            style={({ pressed }) => [styles.voidBtn, pressed && styles.pressed]}
-                            onPress={() => handleVoidTx(tx)}
-                            accessibilityRole="button"
-                          >
-                            <Text style={styles.voidBtnText}>Void Transaction</Text>
-                          </Pressable>
+                          confirmVoidId === tx.id ? (
+                            <View style={styles.voidConfirmRow}>
+                              <Pressable
+                                style={({ pressed }) => [styles.dangerBtn, pressed && styles.pressed]}
+                                onPress={() => handleVoidTx(tx)}
+                                disabled={busyTxId === tx.id}
+                                accessibilityRole="button"
+                              >
+                                <Text style={styles.dangerBtnText}>
+                                  {busyTxId === tx.id ? 'Voiding…' : 'Confirm Void'}
+                                </Text>
+                              </Pressable>
+                              <Pressable
+                                style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+                                onPress={() => setConfirmVoidId(null)}
+                                disabled={busyTxId === tx.id}
+                                accessibilityRole="button"
+                              >
+                                <Text style={styles.secondaryBtnText}>Cancel</Text>
+                              </Pressable>
+                            </View>
+                          ) : (
+                            <Pressable
+                              style={({ pressed }) => [styles.voidBtn, pressed && styles.pressed]}
+                              onPress={() => setConfirmVoidId(tx.id)}
+                              disabled={Boolean(busyTxId)}
+                              accessibilityRole="button"
+                            >
+                              <Text style={styles.voidBtnText}>Void Transaction</Text>
+                            </Pressable>
+                          )
                         ) : null}
                       </GlassCard>
                     );
@@ -1239,24 +1417,36 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
         animationType="slide"
         onRequestClose={() => setInvModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <Pressable style={styles.modalBackdrop} onPress={() => setInvModalVisible(false)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={TYPOGRAPHY.h2}>Create Invoice ({summaryCurrency})</Text>
-              <TouchableOpacity onPress={() => setInvModalVisible(false)} accessibilityRole="button">
+              <Text style={[TYPOGRAPHY.h2, styles.modalTitle]} numberOfLines={1}>
+                Create Invoice ({summaryCurrency})
+              </Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setInvModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close create invoice modal"
+              >
                 <Ionicons name="close" size={20} color={COLORS.textSecondary} />
               </TouchableOpacity>
             </View>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalBody}>
               {invError ? <Text style={styles.validationText}>{invError}</Text> : null}
               <Text style={styles.fieldLabel}>Direction</Text>
-              <View style={styles.chipRow}>
+              <View style={styles.modalChipRow}>
                 {['INFLOW', 'OUTFLOW'].map((dir) => (
                   <Pressable
                     key={dir}
                     style={[styles.filterChip, invForm.direction === dir && styles.filterChipActive]}
                     onPress={() => setInvForm((p) => ({ ...p, direction: dir }))}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: invForm.direction === dir }}
                   >
                     <Text style={[styles.filterChipText, invForm.direction === dir && styles.filterChipTextActive]}>
                       {dir === 'INFLOW' ? 'Receivable' : 'Payable'}
@@ -1288,7 +1478,9 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                     value={invForm.issueDate}
                     onChangeText={(v) => setInvForm((p) => ({ ...p, issueDate: v }))}
                     placeholder="YYYY-MM-DD"
+                    placeholderTextColor={COLORS.textCents}
                     autoCapitalize="none"
+                    autoCorrect={false}
                   />
                 </View>
                 <View style={styles.txDateCol}>
@@ -1298,7 +1490,9 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                     value={invForm.dueDate}
                     onChangeText={(v) => setInvForm((p) => ({ ...p, dueDate: v }))}
                     placeholder="YYYY-MM-DD"
+                    placeholderTextColor={COLORS.textCents}
                     autoCapitalize="none"
+                    autoCorrect={false}
                   />
                 </View>
               </View>
@@ -1310,6 +1504,7 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                     value={invForm.subtotal}
                     onChangeText={(v) => setInvForm((p) => ({ ...p, subtotal: v }))}
                     placeholder="1000.00"
+                    placeholderTextColor={COLORS.textCents}
                     keyboardType="decimal-pad"
                   />
                 </View>
@@ -1320,6 +1515,7 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                     value={invForm.taxAmount}
                     onChangeText={(v) => setInvForm((p) => ({ ...p, taxAmount: v }))}
                     placeholder="0.00"
+                    placeholderTextColor={COLORS.textCents}
                     keyboardType="decimal-pad"
                   />
                 </View>
@@ -1328,12 +1524,13 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                 style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
                 onPress={handleSubmitInvoice}
                 disabled={invSaving}
+                accessibilityRole="button"
               >
                 <Text style={styles.primaryBtnText}>{invSaving ? 'Saving…' : 'Create Invoice'}</Text>
               </Pressable>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Record Payment Modal */}
@@ -1343,12 +1540,22 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
         animationType="slide"
         onRequestClose={() => setPayInv(null)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <Pressable style={styles.modalBackdrop} onPress={() => setPayInv(null)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={TYPOGRAPHY.h2}>Record Payment — {payInv?.reference}</Text>
-              <TouchableOpacity onPress={() => setPayInv(null)} accessibilityRole="button">
+              <Text style={[TYPOGRAPHY.h2, styles.modalTitle]} numberOfLines={1}>
+                Record Payment — {payInv?.reference}
+              </Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setPayInv(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close record payment modal"
+              >
                 <Ionicons name="close" size={20} color={COLORS.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -1363,13 +1570,17 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                 value={payForm.bookedDate}
                 onChangeText={(v) => setPayForm((p) => ({ ...p, bookedDate: v }))}
                 placeholder="YYYY-MM-DD"
+                placeholderTextColor={COLORS.textCents}
                 autoCapitalize="none"
+                autoCorrect={false}
               />
               <Text style={styles.fieldLabel}>Amount ({summaryCurrency})</Text>
               <TextInput
                 style={styles.modalInput}
                 value={payForm.amount}
                 onChangeText={(v) => setPayForm((p) => ({ ...p, amount: v }))}
+                placeholder="0.00"
+                placeholderTextColor={COLORS.textCents}
                 keyboardType="decimal-pad"
               />
               <Text style={styles.fieldLabel}>Description (Optional)</Text>
@@ -1378,17 +1589,19 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                 value={payForm.description}
                 onChangeText={(v) => setPayForm((p) => ({ ...p, description: v }))}
                 placeholder="Bank transfer"
+                placeholderTextColor={COLORS.textCents}
               />
               <Pressable
                 style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
                 onPress={handleSubmitPayment}
                 disabled={paySaving}
+                accessibilityRole="button"
               >
                 <Text style={styles.primaryBtnText}>{paySaving ? 'Recording…' : 'Record Payment'}</Text>
               </Pressable>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Create Transaction Modal */}
@@ -1398,18 +1611,28 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
         animationType="slide"
         onRequestClose={() => setTxModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <Pressable style={styles.modalBackdrop} onPress={() => setTxModalVisible(false)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={TYPOGRAPHY.h2}>Record Transaction ({ledgerCurrency})</Text>
-              <TouchableOpacity onPress={() => setTxModalVisible(false)} accessibilityRole="button">
+              <Text style={[TYPOGRAPHY.h2, styles.modalTitle]} numberOfLines={1}>
+                Record Transaction ({ledgerCurrency})
+              </Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setTxModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close record transaction modal"
+              >
                 <Ionicons name="close" size={20} color={COLORS.textSecondary} />
               </TouchableOpacity>
             </View>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalBody}>
               {txModalError ? <Text style={styles.validationText}>{txModalError}</Text> : null}
-              <View style={styles.chipRow}>
+              <View style={styles.modalChipRow}>
                 {[
                   { dir: 'INFLOW', type: 'CUSTOMER_RECEIPT', label: 'Income' },
                   { dir: 'OUTFLOW', type: 'PAYROLL', label: 'Payroll Expense' },
@@ -1424,6 +1647,8 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                       onPress={() =>
                         setTxForm((p) => ({ ...p, direction: opt.dir, transactionType: opt.type }))
                       }
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
                     >
                       <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
                         {opt.label}
@@ -1438,7 +1663,9 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                 value={txForm.bookedDate}
                 onChangeText={(v) => setTxForm((p) => ({ ...p, bookedDate: v }))}
                 placeholder="YYYY-MM-DD"
+                placeholderTextColor={COLORS.textCents}
                 autoCapitalize="none"
+                autoCorrect={false}
               />
               <Text style={styles.fieldLabel}>Amount ({ledgerCurrency})</Text>
               <TextInput
@@ -1447,6 +1674,7 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                 onChangeText={(v) => setTxForm((p) => ({ ...p, amount: v }))}
                 keyboardType="decimal-pad"
                 placeholder="250.00"
+                placeholderTextColor={COLORS.textCents}
               />
               <Text style={styles.fieldLabel}>Description (Optional)</Text>
               <TextInput
@@ -1454,17 +1682,19 @@ export function InvoicesScreen({ sme, params, canWrite = false, onDataChanged })
                 value={txForm.description}
                 onChangeText={(v) => setTxForm((p) => ({ ...p, description: v }))}
                 placeholder="Description"
+                placeholderTextColor={COLORS.textCents}
               />
               <Pressable
                 style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
                 onPress={handleSubmitTx}
                 disabled={txSaving}
+                accessibilityRole="button"
               >
                 <Text style={styles.primaryBtnText}>{txSaving ? 'Saving…' : 'Record Transaction'}</Text>
               </Pressable>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -1751,6 +1981,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   invRef: {
+    flexShrink: 1,
     fontFamily: monoFont,
     fontSize: 14.5,
     fontWeight: '700',
@@ -1896,8 +2127,9 @@ const styles = StyleSheet.create({
   voidBtn: {
     marginTop: SPACING.sm,
     alignSelf: 'flex-end',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -1906,6 +2138,54 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  voidConfirmRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
+  },
+  txActionsWrapRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+    marginTop: 4,
+  },
+  inlineConfirmRow: {
+    flexDirection: 'row',
+    gap: SPACING.xs,
+  },
+  dangerBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dangerBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.positiveSoft,
+    borderWidth: 1,
+    borderColor: COLORS.positiveBorder,
+  },
+  successBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: COLORS.positive,
   },
   modalOverlay: {
     flex: 1,
@@ -1930,6 +2210,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: SPACING.md,
+    gap: SPACING.sm,
+  },
+  modalTitle: {
+    flex: 1,
+  },
+  modalCloseBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.bgSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingVertical: 2,
   },
   modalBody: {
     gap: SPACING.sm,

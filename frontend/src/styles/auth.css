@@ -443,6 +443,16 @@
   color: var(--text-primary);
 }
 
+.auth-shell-centered {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
 /* Left Executive Slate Brand Panel */
 .auth-brand-panel {
   background-color: var(--slate-anchor);

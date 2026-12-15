@@ -2,8 +2,11 @@ import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
@@ -360,7 +363,19 @@ export function BankPilotScreen({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        onRefreshSmes ? (
+          <RefreshControl
+            refreshing={Boolean(smesLoading && smes.length > 0)}
+            onRefresh={onRefreshSmes}
+            tintColor={COLORS.emerald}
+          />
+        ) : undefined
+      }
+    >
       {/* Clean Frosted-Rose Left-Accent Governance Boundary Card */}
       <GlassCard style={styles.governanceCard}>
         <View style={styles.governanceRow}>
@@ -656,7 +671,12 @@ export function BankPilotScreen({
                     <View style={styles.indicatorGrid}>
                       <View style={styles.indicatorCell}>
                         <Text style={styles.kpiLabel}>Ending Cash</Text>
-                        <Text style={styles.indicatorVal}>
+                        <Text
+                          style={styles.indicatorVal}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                        >
                           {indicators.endingCash != null
                             ? formatMoneyDisplay(indicators.endingCash, sme.currency)
                             : '—'}
@@ -666,7 +686,12 @@ export function BankPilotScreen({
 
                       <View style={styles.indicatorCell}>
                         <Text style={styles.kpiLabel}>Min Cash</Text>
-                        <Text style={styles.indicatorVal}>
+                        <Text
+                          style={styles.indicatorVal}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                        >
                           {indicators.minCash
                             ? formatMoneyDisplay(indicators.minCash.amount, sme.currency)
                             : '—'}
@@ -788,23 +813,28 @@ export function BankPilotScreen({
         onRequestClose={() => setDossierSmeId(null)}
       >
         <SafeAreaView style={styles.modalRoot} edges={['top', 'bottom']}>
-          {dossierSme && (
-            <>
-              <View style={styles.modalHeader}>
-                <View style={styles.modalTitleCol}>
-                  <Text style={styles.modalTitle}>Review Dossier</Text>
-                  <Text style={styles.modalSubtitle} numberOfLines={1}>
-                    {dossierSme.name} · {dossierSme.currency}
-                  </Text>
+          <KeyboardAvoidingView
+            style={styles.modalKeyboardWrap}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            {dossierSme && (
+              <>
+                <View style={styles.modalHeader}>
+                  <View style={styles.modalTitleCol}>
+                    <Text style={styles.modalTitle}>Review Dossier</Text>
+                    <Text style={styles.modalSubtitle} numberOfLines={1}>
+                      {dossierSme.name} · {dossierSme.currency} · Read-Only Audit
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close review dossier"
+                    onPress={() => setDossierSmeId(null)}
+                    style={styles.modalCloseBtn}
+                  >
+                    <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+                  </Pressable>
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setDossierSmeId(null)}
-                  style={styles.modalCloseBtn}
-                >
-                  <Ionicons name="close" size={20} color={COLORS.textSecondary} />
-                </Pressable>
-              </View>
 
               <ScrollView
                 contentContainerStyle={styles.modalScroll}
@@ -854,7 +884,12 @@ export function BankPilotScreen({
                     <View style={styles.indicatorGrid}>
                       <View style={styles.indicatorCell}>
                         <Text style={styles.kpiLabel}>Ending Cash</Text>
-                        <Text style={styles.indicatorVal}>
+                        <Text
+                          style={styles.indicatorVal}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                        >
                           {dossierIndicators.endingCash != null
                             ? formatMoneyDisplay(dossierIndicators.endingCash, dossierSme.currency)
                             : '—'}
@@ -865,7 +900,12 @@ export function BankPilotScreen({
                       </View>
                       <View style={styles.indicatorCell}>
                         <Text style={styles.kpiLabel}>Minimum Cash</Text>
-                        <Text style={styles.indicatorVal}>
+                        <Text
+                          style={styles.indicatorVal}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                        >
                           {dossierIndicators.minCash
                             ? formatMoneyDisplay(
                                 dossierIndicators.minCash.amount,
@@ -1087,8 +1127,9 @@ export function BankPilotScreen({
                   <Text style={styles.shareBtnText}>Share Markdown Review Brief</Text>
                 </Pressable>
               </ScrollView>
-            </>
-          )}
+              </>
+            )}
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
     </ScrollView>
@@ -1510,6 +1551,9 @@ const styles = StyleSheet.create({
   modalRoot: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  modalKeyboardWrap: {
+    flex: 1,
   },
   modalHeader: {
     flexDirection: 'row',

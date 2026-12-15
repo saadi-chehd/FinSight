@@ -933,6 +933,12 @@ h4 {
   color: var(--warning-ink);
 }
 
+.banner-success {
+  background: var(--positive-bg);
+  border-color: var(--positive-border);
+  color: var(--positive-ink);
+}
+
 /* ================================================================
    CARD HEADERS & GRIDS
    ================================================================ */
@@ -2398,6 +2404,15 @@ h4 {
 @media (max-width: 768px) {
   .topbar-inner {
     padding: 12px 16px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .brand-title {
+    font-size: 16px;
+  }
+  .compact-opening-sme {
+    flex: 1 1 100%;
+    max-width: 100%;
   }
   .main-container {
     padding: 14px 16px 36px;
@@ -2488,7 +2503,7 @@ h4 {
   max-width: 560px;
   max-height: 90vh;
   overflow-y: auto;
-  background: var(--bg-surface, #ffffff);
+  background: var(--surface, #ffffff);
   border: 1px solid var(--border-subtle, #e2e8f0);
   border-radius: 16px;
   box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.25);
@@ -2507,5 +2522,11 @@ h4 {
 @media (max-width: 640px) {
   .form-grid-2 {
     grid-template-columns: 1fr;
+  }
+  .modal-backdrop {
+    padding: 12px;
+  }
+  .modal-dialog {
+    padding: 18px 16px;
   }
 }

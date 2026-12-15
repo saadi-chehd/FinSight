@@ -30,6 +30,7 @@ import {
   DisclaimerBanner,
   EmptyState,
   LoadingSkeleton,
+  SuccessAlert,
 } from './Common';
 import { ScenarioComparisonChart } from './ScenarioComparisonChart';
 
@@ -109,6 +110,7 @@ export function ScenarioSimulatorView({ sme, params, user = null }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
+  const [scenarioNotice, setScenarioNotice] = useState(null);
 
   // Simulation Results State
   const [simulatingId, setSimulatingId] = useState(null);
@@ -181,6 +183,7 @@ export function ScenarioSimulatorView({ sme, params, user = null }) {
     setSelectedScenarioId(null);
     setConfirmDeleteId(null);
     setDeleteError(null);
+    setScenarioNotice(null);
     setCreateError(null);
     setFormErrors({});
     setName('');
@@ -415,6 +418,7 @@ export function ScenarioSimulatorView({ sme, params, user = null }) {
       if (created?.id) {
         setSelectedScenarioId(created.id);
       }
+      setScenarioNotice(`Scenario "${trimmedName}" saved.`);
       userPickedWorkflowTabRef.current = true;
       setWorkflowTab('simulate');
     } catch (err) {
@@ -437,6 +441,7 @@ export function ScenarioSimulatorView({ sme, params, user = null }) {
       if (simResult?.scenario?.id === scenarioId) {
         setSimResult(null);
       }
+      setScenarioNotice('Scenario deleted.');
       await fetchScenarios();
     } catch (err) {
       setDeleteError(err);
@@ -569,6 +574,10 @@ export function ScenarioSimulatorView({ sme, params, user = null }) {
               : 'Demo sessions are read-only and cannot create or delete scenarios.'
           }
         />
+      )}
+
+      {scenarioNotice && (
+        <SuccessAlert message={scenarioNotice} onDismiss={() => setScenarioNotice(null)} />
       )}
 
       <div className="segmented-tabs no-print" role="tablist" aria-label="Scenario Workflows">
@@ -1169,7 +1178,9 @@ export function ScenarioSimulatorView({ sme, params, user = null }) {
               description={
                 params
                   ? `Simulations compare baseline cash flow (${params.openingDate} → ${params.endDate}, opening ${formatMoneyDisplay(params.openingAmount, params.currency)}) against your chosen what-if assumptions without modifying ledger records.`
-                  : 'You can create and organize saved scenarios on the left right away. Once opening cash is applied above, click Simulate on any scenario to inspect daily deltas and chart comparisons.'
+                  : canMutateScenarios
+                    ? 'You can create and organize saved scenarios on the left right away. Once opening cash is applied above, click Simulate on any scenario to inspect daily deltas and chart comparisons.'
+                    : 'Once explicit opening cash is applied above, click Simulate on any saved scenario to inspect daily deltas and chart comparisons.'
               }
             />
           </div>

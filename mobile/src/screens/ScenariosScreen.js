@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,6 +29,7 @@ import {
   validateMoneyInput,
 } from '../utils/money';
 import { isDemoUser } from '../utils/forecastLimits';
+import { ANALYST_AUDIT_LABEL, canWriteSmeForUser } from '../utils/navigation';
 import Badge from '../components/Badge';
 import GlassCard from '../components/GlassCard';
 
@@ -77,12 +80,21 @@ function formatScenarioInputsSummary(scenario, currency, invoiceMap) {
   return `${inputs.length} input(s)`;
 }
 
-export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }) {
+export function ScenariosScreen({
+  user = null,
+  sme,
+  params,
+  refreshKey = 0,
+  canCreateSme = false,
+  onOpenCreateSme,
+  onOpenOpeningSheet,
+}) {
   const isAnalystReadOnly = user?.role === 'BANK_ANALYST';
   const isDemoReadOnly = isDemoUser(user);
-  const canMutateScenarios = !isAnalystReadOnly && !isDemoReadOnly;
+  const canMutateScenarios = canWriteSmeForUser(user, sme);
   const [workflowTab, setWorkflowTab] = useState('simulate');
   const userPickedTabRef = useRef(false);
+  const activeWorkflowTab = canMutateScenarios ? workflowTab : 'simulate';
 
   const [scenarios, setScenarios] = useState([]);
   const [scenariosLoading, setScenariosLoading] = useState(false);
@@ -112,6 +124,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
+  const [actionSuccess, setActionSuccess] = useState(null);
 
   // Simulation result state
   const [simulatingId, setSimulatingId] = useState(null);
@@ -145,7 +158,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
         }
       }
     },
-    [sme?.id],
+    [sme?.id, canMutateScenarios],
   );
 
   const fetchInvoices = useCallback(
@@ -182,6 +195,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
     setSelectedScenarioId(null);
     setConfirmDeleteId(null);
     setDeleteError(null);
+    setActionSuccess(null);
     setCreateError(null);
     setFormErrors({});
     setName('');
@@ -221,7 +235,15 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
     const controller = new AbortController();
     fetchInvoices(invoiceAsOfDate, controller.signal);
     return () => controller.abort();
-  }, [sme?.id, invoiceAsOfDate, fetchInvoices]);
+  }, [sme?.id, invoiceAsOfDate, fetchInvoices, refreshKey]);
+
+  const prevRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey === prevRefreshKeyRef.current) return;
+    prevRefreshKeyRef.current = refreshKey;
+    if (!sme?.id) return;
+    fetchScenarios();
+  }, [refreshKey, sme?.id, fetchScenarios]);
 
   const invoices = useMemo(() => {
     const raw = Array.isArray(invoiceSummary?.invoices) ? invoiceSummary.invoices : [];
@@ -404,6 +426,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
 
     setFormErrors({});
     setCreateError(null);
+    setActionSuccess(null);
     setCreating(true);
     try {
       const created = await createScenario(sme.id, {
@@ -420,6 +443,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
       if (created?.id) {
         setSelectedScenarioId(created.id);
       }
+      setActionSuccess(`Scenario "${trimmedName}" saved. Tap Simulate to compare.`);
       userPickedTabRef.current = true;
       setWorkflowTab('simulate');
     } catch (err) {
@@ -433,6 +457,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
     if (!sme?.id) return;
     setDeletingId(scenarioId);
     setDeleteError(null);
+    setActionSuccess(null);
     try {
       await deleteScenario(sme.id, scenarioId);
       setConfirmDeleteId(null);
@@ -442,6 +467,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
       if (simResult?.scenario?.id === scenarioId) {
         setSimResult(null);
       }
+      setActionSuccess('Scenario deleted.');
       await fetchScenarios();
     } catch (err) {
       setDeleteError(err);
@@ -526,11 +552,30 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
         <GlassCard>
           <View style={styles.emptyBlock}>
             <Ionicons name="git-branch-outline" size={28} color={COLORS.cobalt} />
-            <Text style={styles.emptyTitle}>Select an SME to run scenarios</Text>
-            <Text style={styles.emptyText}>
-              Choose an SME above to inspect saved scenarios, create what-if assumptions, and
-              compare non-mutating cash-flow outcomes.
+            <Text style={styles.emptyTitle}>
+              {canCreateSme
+                ? 'Create your first SME to run scenarios'
+                : isAnalystReadOnly
+                  ? ANALYST_AUDIT_LABEL
+                  : 'Select an SME to run scenarios'}
             </Text>
+            <Text style={styles.emptyText}>
+              {canCreateSme
+                ? 'Create an SME workspace first to define what-if assumptions and compare non-mutating cash-flow outcomes.'
+                : isAnalystReadOnly
+                  ? 'Select an assigned SME above to inspect and simulate saved scenarios in read-only audit mode.'
+                  : 'Choose an SME above to inspect saved scenarios, create what-if assumptions, and compare non-mutating cash-flow outcomes.'}
+            </Text>
+            {canCreateSme && typeof onOpenCreateSme === 'function' && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenCreateSme}
+                style={styles.primaryBtn}
+              >
+                <Ionicons name="add" size={16} color={COLORS.white} />
+                <Text style={styles.primaryBtnText}>Create SME</Text>
+              </Pressable>
+            )}
           </View>
         </GlassCard>
       </ScrollView>
@@ -550,14 +595,22 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
   const warningDiff = scenWarningsCount - baseWarningsCount;
 
   return (
+    <KeyboardAvoidingView
+      style={styles.flexRoot}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       {!canMutateScenarios && (
         <GlassCard tone="cobalt">
-          <Text style={styles.noticeTitle}>Read-Only Scenario Access</Text>
+          <Text style={styles.noticeTitle}>
+            {isAnalystReadOnly ? ANALYST_AUDIT_LABEL : 'Read-Only Scenario Access'}
+          </Text>
           <Text style={styles.noticeText}>
             {isAnalystReadOnly
-              ? 'BankPilot Analysts can inspect and simulate saved scenarios for assigned SMEs, while scenario creation and deletion are restricted to assigned SME Owners.'
-              : 'Demo sessions are read-only and cannot create or delete scenarios.'}
+              ? 'BankPilot Analysts can inspect and simulate saved scenarios for assigned SMEs, while scenario creation and deletion are restricted to SME Owners.'
+              : isDemoReadOnly
+                ? 'Demo sessions are read-only and cannot create or delete scenarios.'
+                : 'This SME is read-only and cannot create or delete scenarios.'}
           </Text>
         </GlassCard>
       )}
@@ -566,19 +619,19 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
       <View style={styles.segmentedWrap}>
         <Pressable
           accessibilityRole="tab"
-          accessibilityState={{ selected: workflowTab === 'simulate' }}
+          accessibilityState={{ selected: activeWorkflowTab === 'simulate' }}
           onPress={() => selectWorkflowTab('simulate')}
-          style={[styles.segmentedBtn, workflowTab === 'simulate' && styles.segmentedBtnActive]}
+          style={[styles.segmentedBtn, activeWorkflowTab === 'simulate' && styles.segmentedBtnActive]}
         >
           <Ionicons
             name="play-outline"
             size={15}
-            color={workflowTab === 'simulate' ? COLORS.cobalt : COLORS.textMuted}
+            color={activeWorkflowTab === 'simulate' ? COLORS.cobalt : COLORS.textMuted}
           />
           <Text
             style={[
               styles.segmentedText,
-              workflowTab === 'simulate' && styles.segmentedTextActive,
+              activeWorkflowTab === 'simulate' && styles.segmentedTextActive,
             ]}
           >
             Simulate ({scenarios.length})
@@ -588,19 +641,19 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
         {canMutateScenarios && (
           <Pressable
             accessibilityRole="tab"
-            accessibilityState={{ selected: workflowTab === 'create' }}
+            accessibilityState={{ selected: activeWorkflowTab === 'create' }}
             onPress={() => selectWorkflowTab('create')}
-            style={[styles.segmentedBtn, workflowTab === 'create' && styles.segmentedBtnActive]}
+            style={[styles.segmentedBtn, activeWorkflowTab === 'create' && styles.segmentedBtnActive]}
           >
             <Ionicons
               name="add-circle-outline"
               size={15}
-              color={workflowTab === 'create' ? COLORS.cobalt : COLORS.textMuted}
+              color={activeWorkflowTab === 'create' ? COLORS.cobalt : COLORS.textMuted}
             />
             <Text
               style={[
                 styles.segmentedText,
-                workflowTab === 'create' && styles.segmentedTextActive,
+                activeWorkflowTab === 'create' && styles.segmentedTextActive,
               ]}
             >
               Create
@@ -609,7 +662,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
         )}
       </View>
 
-      {workflowTab === 'simulate' && (
+      {activeWorkflowTab === 'simulate' && (
         <View style={styles.stack}>
           {!params && (
             <GlassCard tone="amber">
@@ -659,6 +712,12 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
                 <Pressable onPress={() => fetchScenarios()} style={styles.inlineRetryBtn}>
                   <Text style={styles.inlineRetryText}>Retry</Text>
                 </Pressable>
+              </GlassCard>
+            )}
+
+            {actionSuccess && (
+              <GlassCard tone="positive" padding={12} style={styles.innerBanner}>
+                <Text style={styles.successText}>{actionSuccess}</Text>
               </GlassCard>
             )}
 
@@ -852,7 +911,12 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
                 <View style={styles.compareGrid}>
                   <View style={styles.compareCell}>
                     <Text style={styles.kpiLabel}>Baseline Min</Text>
-                    <Text style={styles.kpiValue}>
+                    <Text
+                      style={styles.kpiValue}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                    >
                       {formatMoneyDisplay(simResult.baselineMinClosingBalance?.amount, currency)}
                     </Text>
                     <Text style={styles.kpiMeta}>
@@ -861,7 +925,12 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
                   </View>
                   <View style={styles.compareCell}>
                     <Text style={styles.kpiLabel}>Scenario Min</Text>
-                    <Text style={styles.kpiValue}>
+                    <Text
+                      style={styles.kpiValue}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                    >
                       {formatMoneyDisplay(simResult.scenarioMinClosingBalance?.amount, currency)}
                     </Text>
                     <Text style={styles.kpiMeta}>
@@ -1049,7 +1118,7 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
         </View>
       )}
 
-      {canMutateScenarios && workflowTab === 'create' && (
+      {canMutateScenarios && activeWorkflowTab === 'create' && (
         <View style={styles.stack}>
           <GlassCard>
             <Text style={styles.cardTitle}>Create Scenario</Text>
@@ -1194,7 +1263,11 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
                       padding={12}
                     >
                       <View style={styles.rowHeader}>
-                        <Pressable onPress={() => setActiveLateRowId(row.id)}>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setActiveLateRowId(row.id)}
+                          style={styles.rowTitleBtn}
+                        >
                           <Text style={styles.rowTitle}>Delay Adjustment #{idx + 1}</Text>
                         </Pressable>
                         {lateRows.length > 1 && (
@@ -1346,10 +1419,14 @@ export function ScenariosScreen({ user = null, sme, params, onOpenOpeningSheet }
         </View>
       )}
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  flexRoot: {
+    flex: 1,
+  },
   container: {
     padding: SPACING.lg,
     paddingBottom: SPACING.xxl * 2,
@@ -1485,6 +1562,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  successText: {
+    color: COLORS.positive,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
   inlineRetryBtn: {
     marginTop: SPACING.sm,
     alignSelf: 'flex-start',
@@ -1528,6 +1611,7 @@ const styles = StyleSheet.create({
   },
   scenarioActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
@@ -1893,6 +1977,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: SPACING.sm,
+  },
+  rowTitleBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
   },
   rowTitle: {
     ...TYPOGRAPHY.h3,

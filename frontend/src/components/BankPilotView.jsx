@@ -267,7 +267,12 @@ export function buildMarkdownBrief({
   return lines.join('\n');
 }
 
-export function BankPilotView({ smes = [], smesLoading = false, smesError = null }) {
+export function BankPilotView({
+  smes = [],
+  smesLoading = false,
+  smesError = null,
+  onRetrySmes = null,
+}) {
   const [draftsBySme, setDraftsBySme] = useState({});
   const [errorsBySme, setErrorsBySme] = useState({});
   const [loadingBySme, setLoadingBySme] = useState({});
@@ -316,6 +321,16 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
       totalBuffers,
     };
   }, [smes, analysisBySme]);
+
+  const hasStaleForecastModel = useMemo(() => {
+    for (const sme of smes) {
+      const analyzedModel = analysisBySme[sme.id]?.forecast?.model?.name;
+      if (analyzedModel && analyzedModel !== selectedModel) {
+        return true;
+      }
+    }
+    return false;
+  }, [smes, analysisBySme, selectedModel]);
 
   const hasFs1Presets = useMemo(
     () => smes.some((sme) => Boolean(getFs1PresetForSme(sme))),
@@ -602,7 +617,11 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
       </div>
 
       {smesError && smes.length === 0 && (
-        <ApiErrorAlert error={smesError} title="Unable to load SME registry" />
+        <ApiErrorAlert
+          error={smesError}
+          title="Unable to load SME registry"
+          onRetry={onRetrySmes || undefined}
+        />
       )}
 
       {smes.length > 0 && (
@@ -726,6 +745,18 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
               <AlertTriangle size={17} className="banner-icon" aria-hidden="true" />
               <div className="banner-content">
                 <p className="banner-text">{portfolioMessage}</p>
+              </div>
+            </div>
+          )}
+
+          {hasStaleForecastModel && (
+            <div className="banner banner-disclaimer" role="status" style={{ marginBottom: 14 }}>
+              <div className="banner-content">
+                <p className="banner-text">
+                  Portfolio forecast model changed to <strong>{selectedModelMeta.shortLabel}</strong>{' '}
+                  — click <strong>Analyze Portfolio</strong> or row <strong>Analyze</strong> to
+                  refresh forecast columns.
+                </p>
               </div>
             </div>
           )}
@@ -1099,7 +1130,7 @@ export function BankPilotView({ smes = [], smesLoading = false, smesError = null
             </div>
           </div>
 
-          <SyntheticProvenanceBanner smeName={dossierSme.name} />
+          <SyntheticProvenanceBanner sme={dossierSme} />
 
           {dossierAnalysis?.cashFlowError && (
             <ApiErrorAlert

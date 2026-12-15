@@ -415,6 +415,7 @@ function EvidenceStat({ label, value }) {
 const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,

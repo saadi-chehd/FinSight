@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileSpreadsheet,
   FlaskConical,
   GitBranch,
   Minus,
@@ -496,6 +497,8 @@ export function CashFlowForecastView({
 
   const [txData, setTxData] = useState(null);
   const [txLoading, setTxLoading] = useState(false);
+  const [txError, setTxError] = useState(null);
+  const [txNonce, setTxNonce] = useState(0);
 
   const [model, setModel] = useState('ensemble_ml');
   const effectiveModel = showTechnicalDiagnostics ? model : 'ensemble_ml';
@@ -567,12 +570,14 @@ export function CashFlowForecastView({
   useEffect(() => {
     if (!smeId || !openingDate || !endDate) {
       setTxData(null);
+      setTxError(null);
       setTxLoading(false);
       return undefined;
     }
 
     const controller = new AbortController();
     setTxLoading(true);
+    setTxError(null);
 
     getTransactions(smeId, { from: openingDate, to: endDate }, controller.signal)
       .then((data) => {
@@ -582,6 +587,7 @@ export function CashFlowForecastView({
       })
       .catch((err) => {
         if (!controller.signal.aborted && err?.name !== 'AbortError') {
+          setTxError(err);
           setTxData(null);
         }
       })
@@ -592,7 +598,7 @@ export function CashFlowForecastView({
       });
 
     return () => controller.abort();
-  }, [smeId, openingDate, endDate, cashFlowNonce]);
+  }, [smeId, openingDate, endDate, cashFlowNonce, txNonce]);
 
   // Fetch conditional forecast independently so 503/422 never blocks the cash-flow report
   useEffect(() => {
@@ -766,7 +772,11 @@ export function CashFlowForecastView({
       <EmptyState
         icon={Wallet}
         title="Explicit Opening Cash Required"
-        description="Enter explicit openingDate, openingAmount, currency, and endDate values above (or click the FS1 Synthetic Preset when available) to compute daily cash flow and conditional forecasts. Opening balances are never silently defaulted to 0.00."
+        description={
+          fs1Preset || showTechnicalDiagnostics
+            ? 'Enter explicit openingDate, openingAmount, currency, and endDate values above (or click the FS1 Synthetic Preset when available) to compute daily cash flow and conditional forecasts. Opening balances are never silently defaulted to 0.00.'
+            : 'Enter your opening date, exact 2-decimal opening balance, and cutoff date above to compute daily cash flow and your forward cash-flow outlook. Opening balances are never silently defaulted to 0.00.'
+        }
       />
     );
   }
@@ -938,22 +948,31 @@ export function CashFlowForecastView({
 
                 <div className="bento-right-stack">
                   <div className="quick-actions-grid no-print" role="region" aria-label="Quick Actions">
-                    <button
-                      type="button"
-                      className="quick-action-tile"
-                      onClick={() => onApplyFs1Preset?.()}
-                      disabled={!onApplyFs1Preset}
-                      title={
-                        fs1Preset
-                          ? `Apply ${fs1Preset.key} (${fs1Preset.openingAmount})`
-                          : 'FS1 Synthetic Preset unavailable for this SME'
-                      }
-                    >
-                      <span className="quick-action-orb orb-violet" aria-hidden="true">
-                        <FlaskConical size={17} />
-                      </span>
-                      <span className="quick-action-label">FS1 Preset</span>
-                    </button>
+                    {fs1Preset ? (
+                      <button
+                        type="button"
+                        className="quick-action-tile"
+                        onClick={() => onApplyFs1Preset?.()}
+                        disabled={!onApplyFs1Preset}
+                        title={`Apply ${fs1Preset.key} (${fs1Preset.openingAmount})`}
+                      >
+                        <span className="quick-action-orb orb-violet" aria-hidden="true">
+                          <FlaskConical size={17} />
+                        </span>
+                        <span className="quick-action-label">FS1 Preset</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="quick-action-tile"
+                        onClick={() => onNavigateTab?.('invoices')}
+                      >
+                        <span className="quick-action-orb orb-violet" aria-hidden="true">
+                          <FileSpreadsheet size={17} />
+                        </span>
+                        <span className="quick-action-label">Invoices &amp; Ledger</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -1043,6 +1062,12 @@ export function CashFlowForecastView({
 
                   {txLoading && txData === null ? (
                     <div className="skeleton" style={{ height: 156 }} aria-busy="true" />
+                  ) : txError ? (
+                    <ApiErrorAlert
+                      error={txError}
+                      title="Unable to load transaction outflows"
+                      onRetry={() => setTxNonce((n) => n + 1)}
+                    />
                   ) : outflowMix.slices.length === 0 ? (
                     <div className="empty-state" style={{ padding: '26px 16px' }}>
                       <PieChart size={24} strokeWidth={1.6} aria-hidden="true" />
@@ -1101,6 +1126,12 @@ export function CashFlowForecastView({
                       <div className="skeleton" style={{ height: 48 }} />
                       <div className="skeleton" style={{ height: 48 }} />
                     </div>
+                  ) : txError ? (
+                    <ApiErrorAlert
+                      error={txError}
+                      title="Unable to load recent transactions"
+                      onRetry={() => setTxNonce((n) => n + 1)}
+                    />
                   ) : recentTransactions.length === 0 ? (
                     <div className="empty-state" style={{ padding: '26px 16px' }}>
                       <Receipt size={24} strokeWidth={1.6} aria-hidden="true" />

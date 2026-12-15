@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, FlaskConical, Info, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FlaskConical, Info, ShieldAlert, X } from 'lucide-react';
 import { getFriendlyErrorMessage } from '../api/finsightApi';
 import { isSyntheticSme } from '../utils/money';
 
@@ -50,6 +50,29 @@ export function ApiErrorAlert({ error, title = 'Request Error', onRetry }) {
       {onRetry && (
         <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
           Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function SuccessAlert({ message, title = null, onDismiss }) {
+  if (!message) return null;
+  return (
+    <div className="banner banner-success" role="status" aria-live="polite">
+      <CheckCircle2 size={17} className="banner-icon" aria-hidden="true" />
+      <div className="banner-content">
+        {title && <p className="banner-title">{title}</p>}
+        <p className="banner-text">{message}</p>
+      </div>
+      {onDismiss && (
+        <button
+          type="button"
+          className="icon-btn-light"
+          onClick={onDismiss}
+          aria-label="Dismiss notification"
+        >
+          <X size={13} aria-hidden="true" />
         </button>
       )}
     </div>

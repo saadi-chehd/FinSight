@@ -41,6 +41,7 @@ import {
   DisclaimerBanner,
   EmptyState,
   LoadingSkeleton,
+  SuccessAlert,
 } from './Common';
 
 const PAGE_SIZE = 25;
@@ -270,6 +271,10 @@ export function InvoicesLedgerView({
   const [txSubmitting, setTxSubmitting] = useState(false);
 
   const [actionError, setActionError] = useState(null);
+  const [actionSuccess, setActionSuccess] = useState(null);
+  const [confirmCancelInvId, setConfirmCancelInvId] = useState(null);
+  const [confirmVoidTxId, setConfirmVoidTxId] = useState(null);
+  const [busyActionKey, setBusyActionKey] = useState(null);
 
   const summaryAbortRef = useRef(null);
   const ledgerAbortRef = useRef(null);
@@ -406,6 +411,10 @@ export function InvoicesLedgerView({
       setLedgerFilters(INITIAL_LEDGER_FILTERS);
       setLedgerPage(1);
       setActionError(null);
+      setActionSuccess(null);
+      setConfirmCancelInvId(null);
+      setConfirmVoidTxId(null);
+      setBusyActionKey(null);
       setInvoiceModalOpen(false);
       setPaymentModalInv(null);
       setTxModalOpen(false);
@@ -431,6 +440,20 @@ export function InvoicesLedgerView({
       to: defaultTo,
     };
   }, [sme?.id, defaultAsOfDate, defaultFrom, defaultTo]);
+
+  // Close open modals on Escape when not submitting
+  useEffect(() => {
+    const anyModalOpen = invoiceModalOpen || Boolean(paymentModalInv) || txModalOpen;
+    if (!anyModalOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (invoiceModalOpen && !invSubmitting) setInvoiceModalOpen(false);
+      else if (paymentModalInv && !paySubmitting) setPaymentModalInv(null);
+      else if (txModalOpen && !txSubmitting) setTxModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [invoiceModalOpen, paymentModalInv, txModalOpen, invSubmitting, paySubmitting, txSubmitting]);
 
   // Auto-load when explicit defaults are supplied from committed opening window
   useEffect(() => {
@@ -644,15 +667,29 @@ export function InvoicesLedgerView({
     setLedgerValidationError('');
   };
 
-  const refreshAfterMutation = useCallback(() => {
-    if (isValidIsoDate(asOfDate.trim())) {
-      loadSummary(asOfDate.trim());
-    }
-    loadLedger(fromDate, toDate);
-    onDataChanged?.();
-  }, [asOfDate, fromDate, toDate, loadSummary, loadLedger, onDataChanged]);
+  const refreshAfterMutation = useCallback(
+    (overrideAsOfDate = null) => {
+      const targetAsOf = String(overrideAsOfDate ?? asOfDate ?? '').trim();
+      if (isValidIsoDate(targetAsOf)) {
+        loadSummary(targetAsOf);
+      }
+      loadLedger(fromDate, toDate);
+      onDataChanged?.();
+    },
+    [asOfDate, fromDate, toDate, loadSummary, loadLedger, onDataChanged],
+  );
+
+  const invoiceModalTotal = useMemo(() => {
+    const subCheck = validateMoneyInput(invForm.subtotal, { allowNegative: false, allowZero: true });
+    const taxRaw = invForm.taxAmount.trim() || '0.00';
+    const taxCheck = validateMoneyInput(taxRaw, { allowNegative: false, allowZero: true });
+    if (!subCheck.valid || !taxCheck.valid) return null;
+    return sumMoneyStrings([subCheck.normalized, taxCheck.normalized]);
+  }, [invForm.subtotal, invForm.taxAmount]);
 
   const handleOpenInvoiceModal = () => {
+    setActionError(null);
+    setActionSuccess(null);
     setInvForm({
       reference: '',
       direction: 'INFLOW',
@@ -702,8 +739,9 @@ export function InvoicesLedgerView({
     setInvSubmitError(null);
     try {
       const totalAmount = sumMoneyStrings([subCheck.normalized, taxCheck.normalized]);
+      const refClean = invForm.reference.trim();
       await createInvoice(sme.id, {
-        reference: invForm.reference.trim(),
+        reference: refClean,
         direction: invForm.direction,
         counterparty: invForm.counterparty.trim() || null,
         issueDate: invForm.issueDate,
@@ -715,7 +753,14 @@ export function InvoicesLedgerView({
         notes: invForm.notes.trim() || null,
       });
       setInvoiceModalOpen(false);
-      refreshAfterMutation();
+      const effectiveAsOf = isValidIsoDate(asOfDate.trim()) ? asOfDate.trim() : invForm.issueDate;
+      if (!isValidIsoDate(asOfDate.trim())) {
+        setAsOfDate(effectiveAsOf);
+      }
+      setActionSuccess(
+        `Invoice ${refClean} (${formatMoneyDisplay(totalAmount, sme.currency)}) created.`,
+      );
+      refreshAfterMutation(effectiveAsOf);
     } catch (err) {
       setInvSubmitError(err);
     } finally {
@@ -724,6 +769,9 @@ export function InvoicesLedgerView({
   };
 
   const handleOpenPaymentModal = (inv) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setConfirmCancelInvId(null);
     setPaymentModalInv(inv);
     setPayForm({
       bookedDate: asOfDate || inv.dueDate || defaultAsOfDate || '',
@@ -754,6 +802,7 @@ export function InvoicesLedgerView({
     setPaySubmitError(null);
     try {
       const idempotencyKey = `pay-${paymentModalInv.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const paidRef = paymentModalInv.reference;
       await recordInvoicePayment(sme.id, paymentModalInv.id, {
         bookedDate: payForm.bookedDate,
         amount: amtCheck.normalized,
@@ -762,6 +811,15 @@ export function InvoicesLedgerView({
         idempotencyKey,
       });
       setPaymentModalInv(null);
+      const afterCutoff =
+        isValidIsoDate(asOfDate.trim()) && payForm.bookedDate > asOfDate.trim();
+      setActionSuccess(
+        `Payment of ${formatMoneyDisplay(amtCheck.normalized, summaryCurrency)} recorded for ${paidRef}.${
+          afterCutoff
+            ? ` Advance the As-Of Date to ${payForm.bookedDate} or later to reflect this settlement in aging.`
+            : ''
+        }`,
+      );
       refreshAfterMutation();
     } catch (err) {
       setPaySubmitError(err);
@@ -771,17 +829,25 @@ export function InvoicesLedgerView({
   };
 
   const handleCancelInvoice = async (inv) => {
-    if (!sme?.id) return;
+    if (!sme?.id || busyActionKey) return;
     setActionError(null);
+    setActionSuccess(null);
+    setBusyActionKey(`cancel-${inv.id}`);
     try {
       await cancelInvoice(sme.id, inv.id);
+      setConfirmCancelInvId(null);
+      setActionSuccess(`Invoice ${inv.reference} cancelled.`);
       refreshAfterMutation();
     } catch (err) {
       setActionError(err);
+    } finally {
+      setBusyActionKey(null);
     }
   };
 
   const handleOpenTxModal = () => {
+    setActionError(null);
+    setActionSuccess(null);
     setTxForm({
       bookedDate: asOfDate || toDate || defaultTo || '',
       direction: 'INFLOW',
@@ -820,6 +886,15 @@ export function InvoicesLedgerView({
         idempotencyKey,
       });
       setTxModalOpen(false);
+      const outsideLedgerRange =
+        (fromDate && txForm.bookedDate < fromDate) || (toDate && txForm.bookedDate > toDate);
+      setActionSuccess(
+        `Transaction recorded (${formatMoneyDisplay(amtCheck.normalized, ledgerCurrency)} on ${txForm.bookedDate}).${
+          outsideLedgerRange
+            ? ' It falls outside the active ledger date filter — clear or expand dates to view it.'
+            : ''
+        }`,
+      );
       refreshAfterMutation();
     } catch (err) {
       setTxSubmitError(err);
@@ -829,13 +904,21 @@ export function InvoicesLedgerView({
   };
 
   const handleVoidTransaction = async (tx) => {
-    if (!sme?.id) return;
+    if (!sme?.id || busyActionKey) return;
     setActionError(null);
+    setActionSuccess(null);
+    setBusyActionKey(`void-${tx.id}`);
     try {
       await voidTransaction(sme.id, tx.id, 'Voided by SME owner');
+      setConfirmVoidTxId(null);
+      setActionSuccess(
+        `Transaction #${tx.id} voided and excluded from active cash-flow calculations.`,
+      );
       refreshAfterMutation();
     } catch (err) {
       setActionError(err);
+    } finally {
+      setBusyActionKey(null);
     }
   };
 
@@ -941,6 +1024,9 @@ export function InvoicesLedgerView({
 
         {actionError && (
           <ApiErrorAlert error={actionError} title="Action could not be completed" />
+        )}
+        {actionSuccess && (
+          <SuccessAlert message={actionSuccess} onDismiss={() => setActionSuccess(null)} />
         )}
 
         <form onSubmit={handleSummarySubmit} className="toolbar" noValidate>
@@ -1348,16 +1434,42 @@ export function InvoicesLedgerView({
                                         Pay
                                       </button>
                                     )}
-                                    {canCancel && (
-                                      <button
-                                        type="button"
-                                        className="btn btn-secondary btn-xs"
-                                        onClick={() => handleCancelInvoice(inv)}
-                                      >
-                                        <Ban size={12} />
-                                        Cancel
-                                      </button>
-                                    )}
+                                    {canCancel &&
+                                      (confirmCancelInvId === inv.id ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            className="btn btn-danger btn-xs"
+                                            disabled={Boolean(busyActionKey)}
+                                            onClick={() => handleCancelInvoice(inv)}
+                                          >
+                                            {busyActionKey === `cancel-${inv.id}`
+                                              ? 'Cancelling…'
+                                              : 'Confirm Cancel'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="btn btn-secondary btn-xs"
+                                            disabled={Boolean(busyActionKey)}
+                                            onClick={() => setConfirmCancelInvId(null)}
+                                          >
+                                            Keep
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          className="btn btn-secondary btn-xs"
+                                          disabled={Boolean(busyActionKey)}
+                                          onClick={() => {
+                                            setActionError(null);
+                                            setConfirmCancelInvId(inv.id);
+                                          }}
+                                        >
+                                          <Ban size={12} />
+                                          Cancel
+                                        </button>
+                                      ))}
                                   </div>
                                 </td>
                               )}
@@ -1424,6 +1536,9 @@ export function InvoicesLedgerView({
 
         {actionError && (
           <ApiErrorAlert error={actionError} title="Action could not be completed" />
+        )}
+        {actionSuccess && (
+          <SuccessAlert message={actionSuccess} onDismiss={() => setActionSuccess(null)} />
         )}
 
         <form onSubmit={handleLedgerSubmit} className="toolbar" noValidate>
@@ -1679,13 +1794,40 @@ export function InvoicesLedgerView({
                           {canWrite && (
                             <td>
                               {!tx.voidedAt ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-xs"
-                                  onClick={() => handleVoidTransaction(tx)}
-                                >
-                                  Void
-                                </button>
+                                confirmVoidTxId === tx.id ? (
+                                  <div className="btn-row" style={{ gap: 6 }}>
+                                    <button
+                                      type="button"
+                                      className="btn btn-danger btn-xs"
+                                      disabled={Boolean(busyActionKey)}
+                                      onClick={() => handleVoidTransaction(tx)}
+                                    >
+                                      {busyActionKey === `void-${tx.id}`
+                                        ? 'Voiding…'
+                                        : 'Confirm Void'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-xs"
+                                      disabled={Boolean(busyActionKey)}
+                                      onClick={() => setConfirmVoidTxId(null)}
+                                    >
+                                      Keep
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-xs"
+                                    disabled={Boolean(busyActionKey)}
+                                    onClick={() => {
+                                      setActionError(null);
+                                      setConfirmVoidTxId(tx.id);
+                                    }}
+                                  >
+                                    Void
+                                  </button>
+                                )
                               ) : (
                                 <Badge tone="neutral">VOIDED</Badge>
                               )}
@@ -1746,7 +1888,12 @@ export function InvoicesLedgerView({
                     className={`input ${invFormErrors.reference ? 'input-error' : ''}`}
                     placeholder="e.g. INV-2026-001"
                     value={invForm.reference}
-                    onChange={(e) => setInvForm((p) => ({ ...p, reference: e.target.value }))}
+                    onChange={(e) => {
+                      setInvForm((p) => ({ ...p, reference: e.target.value }));
+                      if (invFormErrors.reference) {
+                        setInvFormErrors((p) => ({ ...p, reference: undefined }));
+                      }
+                    }}
                   />
                   {invFormErrors.reference && <span className="field-error">{invFormErrors.reference}</span>}
                 </div>
@@ -1788,7 +1935,12 @@ export function InvoicesLedgerView({
                     type="date"
                     className={`input ${invFormErrors.issueDate ? 'input-error' : ''}`}
                     value={invForm.issueDate}
-                    onChange={(e) => setInvForm((p) => ({ ...p, issueDate: e.target.value }))}
+                    onChange={(e) => {
+                      setInvForm((p) => ({ ...p, issueDate: e.target.value }));
+                      if (invFormErrors.issueDate) {
+                        setInvFormErrors((p) => ({ ...p, issueDate: undefined }));
+                      }
+                    }}
                   />
                   {invFormErrors.issueDate && <span className="field-error">{invFormErrors.issueDate}</span>}
                 </div>
@@ -1801,7 +1953,12 @@ export function InvoicesLedgerView({
                     type="date"
                     className={`input ${invFormErrors.dueDate ? 'input-error' : ''}`}
                     value={invForm.dueDate}
-                    onChange={(e) => setInvForm((p) => ({ ...p, dueDate: e.target.value }))}
+                    onChange={(e) => {
+                      setInvForm((p) => ({ ...p, dueDate: e.target.value }));
+                      if (invFormErrors.dueDate) {
+                        setInvFormErrors((p) => ({ ...p, dueDate: undefined }));
+                      }
+                    }}
                   />
                   {invFormErrors.dueDate && <span className="field-error">{invFormErrors.dueDate}</span>}
                 </div>
@@ -1818,7 +1975,12 @@ export function InvoicesLedgerView({
                     className={`input tabular-nums ${invFormErrors.subtotal ? 'input-error' : ''}`}
                     placeholder="e.g. 1000.00"
                     value={invForm.subtotal}
-                    onChange={(e) => setInvForm((p) => ({ ...p, subtotal: e.target.value }))}
+                    onChange={(e) => {
+                      setInvForm((p) => ({ ...p, subtotal: e.target.value }));
+                      if (invFormErrors.subtotal) {
+                        setInvFormErrors((p) => ({ ...p, subtotal: undefined }));
+                      }
+                    }}
                   />
                   {invFormErrors.subtotal && <span className="field-error">{invFormErrors.subtotal}</span>}
                 </div>
@@ -1833,11 +1995,24 @@ export function InvoicesLedgerView({
                     className={`input tabular-nums ${invFormErrors.taxAmount ? 'input-error' : ''}`}
                     placeholder="0.00"
                     value={invForm.taxAmount}
-                    onChange={(e) => setInvForm((p) => ({ ...p, taxAmount: e.target.value }))}
+                    onChange={(e) => {
+                      setInvForm((p) => ({ ...p, taxAmount: e.target.value }));
+                      if (invFormErrors.taxAmount) {
+                        setInvFormErrors((p) => ({ ...p, taxAmount: undefined }));
+                      }
+                    }}
                   />
                   {invFormErrors.taxAmount && <span className="field-error">{invFormErrors.taxAmount}</span>}
                 </div>
               </div>
+              {invoiceModalTotal && (
+                <div className="inset-panel tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+                  <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Computed Invoice Total</span>
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {formatMoneyDisplay(invoiceModalTotal, summaryCurrency)}
+                  </strong>
+                </div>
+              )}
               <div className="field">
                 <label className="field-label" htmlFor="new-inv-notes">
                   Notes (Optional)
@@ -1903,7 +2078,12 @@ export function InvoicesLedgerView({
                     type="date"
                     className={`input ${payFormErrors.bookedDate ? 'input-error' : ''}`}
                     value={payForm.bookedDate}
-                    onChange={(e) => setPayForm((p) => ({ ...p, bookedDate: e.target.value }))}
+                    onChange={(e) => {
+                      setPayForm((p) => ({ ...p, bookedDate: e.target.value }));
+                      if (payFormErrors.bookedDate) {
+                        setPayFormErrors((p) => ({ ...p, bookedDate: undefined }));
+                      }
+                    }}
                   />
                   {payFormErrors.bookedDate && <span className="field-error">{payFormErrors.bookedDate}</span>}
                 </div>
@@ -1917,7 +2097,12 @@ export function InvoicesLedgerView({
                     inputMode="decimal"
                     className={`input tabular-nums ${payFormErrors.amount ? 'input-error' : ''}`}
                     value={payForm.amount}
-                    onChange={(e) => setPayForm((p) => ({ ...p, amount: e.target.value }))}
+                    onChange={(e) => {
+                      setPayForm((p) => ({ ...p, amount: e.target.value }));
+                      if (payFormErrors.amount) {
+                        setPayFormErrors((p) => ({ ...p, amount: undefined }));
+                      }
+                    }}
                   />
                   {payFormErrors.amount && <span className="field-error">{payFormErrors.amount}</span>}
                 </div>
@@ -2037,7 +2222,12 @@ export function InvoicesLedgerView({
                     type="date"
                     className={`input ${txFormErrors.bookedDate ? 'input-error' : ''}`}
                     value={txForm.bookedDate}
-                    onChange={(e) => setTxForm((p) => ({ ...p, bookedDate: e.target.value }))}
+                    onChange={(e) => {
+                      setTxForm((p) => ({ ...p, bookedDate: e.target.value }));
+                      if (txFormErrors.bookedDate) {
+                        setTxFormErrors((p) => ({ ...p, bookedDate: undefined }));
+                      }
+                    }}
                   />
                   {txFormErrors.bookedDate && <span className="field-error">{txFormErrors.bookedDate}</span>}
                 </div>
@@ -2052,7 +2242,12 @@ export function InvoicesLedgerView({
                     className={`input tabular-nums ${txFormErrors.amount ? 'input-error' : ''}`}
                     placeholder="e.g. 250.00"
                     value={txForm.amount}
-                    onChange={(e) => setTxForm((p) => ({ ...p, amount: e.target.value }))}
+                    onChange={(e) => {
+                      setTxForm((p) => ({ ...p, amount: e.target.value }));
+                      if (txFormErrors.amount) {
+                        setTxFormErrors((p) => ({ ...p, amount: undefined }));
+                      }
+                    }}
                   />
                   {txFormErrors.amount && <span className="field-error">{txFormErrors.amount}</span>}
                 </div>

@@ -13,7 +13,7 @@ import {
   SUPPORTED_CURRENCIES,
   validateMoneyInput,
 } from '../utils/money';
-import { ApiErrorAlert, Badge } from './Common';
+import { ApiErrorAlert, Badge, SuccessAlert } from './Common';
 
 export function SmeManagementModal({
   open,
@@ -32,6 +32,7 @@ export function SmeManagementModal({
   const [note, setNote] = useState('');
   const [formErrors, setFormErrors] = useState({});
   const [submitError, setSubmitError] = useState(null);
+  const [saveSuccess, setSaveSuccess] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [auditEntries, setAuditEntries] = useState([]);
@@ -42,22 +43,39 @@ export function SmeManagementModal({
     if (!open) return;
     setFormErrors({});
     setSubmitError(null);
+    setSaveSuccess(null);
     setConfirmArchive(false);
+    setNote('');
+    if (isCreate) {
+      setAuditEntries([]);
+    }
+  }, [open, isCreate, sme?.id]);
+
+  useEffect(() => {
+    if (!open) return;
     if (isCreate) {
       setName('');
       setCurrency('USD');
       setOpeningDate('');
       setOpeningAmount('');
-      setNote('');
-      setAuditEntries([]);
     } else if (sme) {
       setName(sme.name || '');
       setCurrency(sme.currency || 'USD');
       setOpeningDate(sme.openingCashDate || '');
       setOpeningAmount(sme.openingCashAmount || '');
-      setNote('');
     }
   }, [open, isCreate, sme]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !submitting) {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, submitting, onClose]);
 
   useEffect(() => {
     if (!open || isCreate || !sme?.id) return undefined;
@@ -179,6 +197,7 @@ export function SmeManagementModal({
 
     setSubmitting(true);
     setSubmitError(null);
+    setSaveSuccess(null);
     try {
       const updated = await updateOpeningBalance(sme.id, {
         openingDate: openingDate.trim(),
@@ -191,6 +210,9 @@ export function SmeManagementModal({
         setAuditEntries(latestAudit);
       }
       setNote('');
+      setSaveSuccess(
+        `Audited opening balance saved (${formatMoneyDisplay(amtCheck.normalized, sme.currency)} as of ${openingDate.trim()}).`,
+      );
       onSaved?.(updated, { mode: 'opening_balance' });
     } catch (err) {
       setSubmitError(err);
@@ -239,6 +261,7 @@ export function SmeManagementModal({
         </div>
 
         {submitError && <ApiErrorAlert error={submitError} title="SME operation failed" />}
+        {saveSuccess && <SuccessAlert message={saveSuccess} onDismiss={() => setSaveSuccess(null)} />}
 
         {isCreate ? (
           <form onSubmit={handleSubmitCreate} className="section-stack" noValidate>
@@ -421,7 +444,12 @@ export function SmeManagementModal({
                     type="date"
                     className={`input ${formErrors.openingDate ? 'input-error' : ''}`}
                     value={openingDate}
-                    onChange={(e) => setOpeningDate(e.target.value)}
+                    onChange={(e) => {
+                      setOpeningDate(e.target.value);
+                      if (formErrors.openingDate) {
+                        setFormErrors((p) => ({ ...p, openingDate: undefined }));
+                      }
+                    }}
                   />
                   {formErrors.openingDate && (
                     <span className="field-error">{formErrors.openingDate}</span>
@@ -437,7 +465,12 @@ export function SmeManagementModal({
                     inputMode="decimal"
                     className={`input tabular-nums ${formErrors.openingAmount ? 'input-error' : ''}`}
                     value={openingAmount}
-                    onChange={(e) => setOpeningAmount(e.target.value)}
+                    onChange={(e) => {
+                      setOpeningAmount(e.target.value);
+                      if (formErrors.openingAmount) {
+                        setFormErrors((p) => ({ ...p, openingAmount: undefined }));
+                      }
+                    }}
                   />
                   {formErrors.openingAmount && (
                     <span className="field-error">{formErrors.openingAmount}</span>
@@ -513,7 +546,13 @@ export function SmeManagementModal({
 
             <div
               className="sub-card"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
             >
               <div>
                 <p className="field-label" style={{ margin: 0 }}>

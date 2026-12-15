@@ -96,7 +96,12 @@ export function CreateSmeModal({ visible, onClose, onCreated }) {
                 Starts empty and strictly isolated to your account.
               </Text>
             </View>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityRole="button">
+            <TouchableOpacity
+              style={styles.closeBtn}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close create SME modal"
+            >
               <Ionicons name="close" size={20} color={COLORS.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -133,6 +138,8 @@ export function CreateSmeModal({ visible, onClose, onCreated }) {
                       key={c}
                       style={[styles.currencyChip, active && styles.currencyChipActive]}
                       onPress={() => setCurrency(c)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
                     >
                       <Text style={[styles.currencyText, active && styles.currencyTextActive]}>{c}</Text>
                     </Pressable>
@@ -269,7 +276,7 @@ const styles = StyleSheet.create({
   currencyRow: { flexDirection: 'row', gap: 8 },
   currencyChip: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,

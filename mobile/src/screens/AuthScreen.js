@@ -227,7 +227,7 @@ export function AuthScreen({ initialMode = 'signin', sessionNotice = null, onAut
 
         {sessionNotice ? (
           <GlassCard tone="amber" padding={12}>
-            <Text style={TYPOGRAPHY.caption}>{sessionNotice}</Text>
+            <Text style={styles.sessionNoticeText}>{sessionNotice}</Text>
           </GlassCard>
         ) : null}
 
@@ -327,6 +327,8 @@ export function AuthScreen({ initialMode = 'signin', sessionNotice = null, onAut
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
+                returnKeyType="done"
+                onSubmitEditing={handleSubmit}
                 editable={!isBusy}
               />
               <TouchableOpacity
@@ -754,6 +756,7 @@ const styles = StyleSheet.create({
   },
   serverBtnRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: SPACING.sm,
   },
   serverActionBtn: {
@@ -784,6 +787,12 @@ const styles = StyleSheet.create({
   urlFeedbackText: {
     fontSize: 12,
     lineHeight: 17,
+  },
+  sessionNoticeText: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '600',
+    color: COLORS.warningInk,
   },
 });
 
