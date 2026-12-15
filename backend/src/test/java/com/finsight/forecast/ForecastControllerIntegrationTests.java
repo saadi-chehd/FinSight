@@ -6,6 +6,7 @@ import com.finsight.api.DownstreamServiceException;
 import com.finsight.auth.UserSmeRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -43,9 +44,13 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
     private long smeId;
     private String ownerEmail;
     private String authHeader;
+    private final List<String> extraEmails = new ArrayList<>();
+    private final List<Long> extraSmeIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
+        extraEmails.clear();
+        extraSmeIds.clear();
         smeId = records.createSme("Forecast Controller Fixture", "USD");
         records.recordTransaction(smeId, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("120.50"));
         records.recordTransaction(smeId, "USD", LocalDate.of(2024, 1, 2), "OUTFLOW", "SUPPLIER_PAYMENT", new BigDecimal("20.00"));
@@ -57,11 +62,25 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
 
     @AfterEach
     void cleanUp() {
-        deleteUsersByEmails(List.of(ownerEmail));
-        for (String table : List.of("scenario_inputs", "financial_transactions", "scenarios", "invoices")) {
-            jdbc.update("DELETE FROM " + table + " WHERE sme_id = ?", smeId);
+        List<String> allEmails = new ArrayList<>();
+        allEmails.add(ownerEmail);
+        allEmails.addAll(extraEmails);
+        deleteUsersByEmails(allEmails);
+        List<Long> allSmeIds = new ArrayList<>();
+        allSmeIds.add(smeId);
+        allSmeIds.addAll(extraSmeIds);
+        for (Long id : allSmeIds) {
+            for (String table : List.of(
+                    "sme_opening_balance_audit",
+                    "scenario_inputs",
+                    "financial_transactions",
+                    "scenarios",
+                    "invoices",
+                    "user_smes")) {
+                jdbc.update("DELETE FROM " + table + " WHERE sme_id = ?", id);
+            }
+            jdbc.update("DELETE FROM smes WHERE id = ?", id);
         }
-        jdbc.update("DELETE FROM smes WHERE id = ?", smeId);
     }
 
     @Test
@@ -541,7 +560,257 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
         assertNull(requests.get(1).openInvoices());
     }
 
+    @Test
+    void strictTenantIsolationRealSmeNeverMixesSyntheticFs1OrOtherTenantDataIntoForecastOrOpenInvoices() throws Exception {
+        // 1) Synthetic FS1 SME populated with large transactions and open invoices in the same database
+        long syntheticSmeId = records.createSyntheticSme("SYNTHETIC FS1-20261018-A Forecast Isolation", "USD");
+        extraSmeIds.add(syntheticSmeId);
+        records.recordTransaction(syntheticSmeId, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("99999.99"));
+        records.recordTransaction(syntheticSmeId, "USD", LocalDate.of(2024, 1, 2), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("88888.88"));
+        insertInvoiceForSme(syntheticSmeId, "SYN-INV-1", "INFLOW", "77777.00", "UNPAID",
+                LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 15));
+
+        // 2) Another real tenant's SME with its own transactions and open invoices
+        String otherEmail = "other-owner-" + UUID.randomUUID() + "@test.local";
+        extraEmails.add(otherEmail);
+        TestPrincipal otherOwner = createUserAndToken(otherEmail, "Other Owner", "SME_OWNER");
+        long otherSmeId = records.createSme("Other Tenant LLC", "USD");
+        extraSmeIds.add(otherSmeId);
+        assignSme(otherOwner.profile().id(), otherSmeId, UserSmeRepository.ROLE_OWNER);
+        records.recordTransaction(otherSmeId, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("55555.00"));
+        insertInvoiceForSme(otherSmeId, "OTHER-INV-1", "OUTFLOW", "44444.00", "UNPAID",
+                LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 20));
+
+        // 3) Real user-created SME with persisted opening cash balance, active & voided transactions, and invoices
+        String realEmail = "real-owner-" + UUID.randomUUID() + "@test.local";
+        extraEmails.add(realEmail);
+        TestPrincipal realOwner = createUserAndToken(realEmail, "Real SME Owner", "SME_OWNER");
+        long realSmeId = records.createSme("Real Bakery Co", "USD");
+        extraSmeIds.add(realSmeId);
+        assignSme(realOwner.profile().id(), realSmeId, UserSmeRepository.ROLE_OWNER);
+        jdbc.update(
+                "UPDATE smes SET opening_cash_date = ?, opening_cash_amount = ?::numeric WHERE id = ?",
+                LocalDate.of(2024, 1, 1), "1000.00", realSmeId);
+
+        records.recordTransaction(realSmeId, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("250.25"));
+        records.recordTransaction(realSmeId, "USD", LocalDate.of(2024, 1, 2), "OUTFLOW", "SUPPLIER_PAYMENT", new BigDecimal("50.10"));
+        // Voided transaction MUST be excluded from closing-balance history
+        jdbc.update("""
+                INSERT INTO financial_transactions(sme_id, currency, booked_date, direction, transaction_type, amount, voided_at, void_reason)
+                VALUES (?, 'USD', ?, 'INFLOW', 'CUSTOMER_RECEIPT', 40000.00, NOW(), 'duplicate')
+                """, realSmeId, LocalDate.of(2024, 1, 2));
+
+        // Real SME open receivable (450.50)
+        insertInvoiceForSme(realSmeId, "REAL-AR-1", "INFLOW", "450.50", "UNPAID",
+                LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 12));
+        // Real SME partially paid payable (500.00 - 100.00 active = 400.00; voided 300.00 and future 50.00 ignored)
+        long realApId = insertInvoiceForSme(realSmeId, "REAL-AP-1", "OUTFLOW", "500.00", "PARTIALLY_PAID",
+                LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 18));
+        insertLinkedTransactionForSme(realSmeId, realApId, LocalDate.of(2024, 1, 3), "OUTFLOW", "SUPPLIER_PAYMENT", "100.00");
+        jdbc.update("""
+                INSERT INTO financial_transactions(sme_id, currency, invoice_id, booked_date, direction, transaction_type, amount, voided_at, void_reason)
+                VALUES (?, 'USD', ?, ?, 'OUTFLOW', 'SUPPLIER_PAYMENT', 300.00, NOW(), 'reversed')
+                """, realSmeId, realApId, LocalDate.of(2024, 1, 3));
+        insertLinkedTransactionForSme(realSmeId, realApId, LocalDate.of(2024, 1, 4), "OUTFLOW", "SUPPLIER_PAYMENT", "50.00");
+
+        PythonForecastResponse downstream = new PythonForecastResponse(
+                "USD",
+                LocalDate.of(2024, 1, 3),
+                LocalDate.of(2024, 1, 1),
+                3,
+                new PythonModelMetadata(
+                        "ensemble_ml",
+                        "CM2",
+                        "Weighted ensemble ML model",
+                        "split_conformal_past_rolling_residuals",
+                        197,
+                        180,
+                        true,
+                        2,
+                        List.of("drift_calendar", "gbdt_direct", "invoice_aware_ml"),
+                        Map.of("7", Map.of("drift_calendar", 0.34, "gbdt_direct", 0.33, "invoice_aware_ml", 0.33))),
+                List.of(
+                        new PythonHorizonForecast(
+                                7,
+                                LocalDate.of(2024, 1, 10),
+                                "1150.15",
+                                new PythonIntervalBounds("1050.15", "1250.15"),
+                                new PythonIntervalBounds("950.15", "1350.15"),
+                                20)),
+                "Conditional mathematical estimates.");
+        when(forecastClient.forecast(any())).thenReturn(downstream);
+
+        // Uses persisted opening balance (no openingDate/openingAmount/currency params)
+        mockMvc.perform(get("/api/smes/{smeId}/forecast", realSmeId)
+                        .header(HttpHeaders.AUTHORIZATION, realOwner.authorizationHeader())
+                        .param("endDate", "2024-01-03")
+                        .param("horizons", "7,14,30,60")
+                        .param("model", "ensemble_ml"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.smeId").value(realSmeId))
+                .andExpect(jsonPath("$.openingDate").value("2024-01-01"))
+                .andExpect(jsonPath("$.openingAmount").value("1000.00"))
+                .andExpect(jsonPath("$.model.openInvoiceCount").value(2));
+
+        ArgumentCaptor<PythonForecastRequest> captor = ArgumentCaptor.forClass(PythonForecastRequest.class);
+        verify(forecastClient).forecast(captor.capture());
+        PythonForecastRequest sent = captor.getValue();
+        assertEquals("USD", sent.currency());
+        assertEquals(List.of(7, 14, 30, 60), sent.horizons());
+        assertEquals(List.of(
+                new PythonHistoryEntry(LocalDate.of(2024, 1, 1), "1250.25"),
+                new PythonHistoryEntry(LocalDate.of(2024, 1, 2), "1200.15"),
+                new PythonHistoryEntry(LocalDate.of(2024, 1, 3), "1100.15")),
+                sent.history());
+        assertEquals(List.of(
+                new PythonOpenInvoice("INFLOW", LocalDate.of(2024, 1, 12), "450.50"),
+                new PythonOpenInvoice("OUTFLOW", LocalDate.of(2024, 1, 18), "400.00")),
+                sent.openInvoices());
+
+        // Real owner cannot access synthetic FS1 SME or another owner's SME on /forecast or /forecast/readiness
+        for (long forbiddenId : List.of(syntheticSmeId, otherSmeId)) {
+            mockMvc.perform(get("/api/smes/{smeId}/forecast", forbiddenId)
+                            .header(HttpHeaders.AUTHORIZATION, realOwner.authorizationHeader())
+                            .param("endDate", "2024-01-03"))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/smes/{smeId}/forecast/readiness", forbiddenId)
+                            .header(HttpHeaders.AUTHORIZATION, realOwner.authorizationHeader())
+                            .param("endDate", "2024-01-03"))
+                    .andExpect(status().isForbidden());
+        }
+
+        // Unauthenticated requests are rejected with 401
+        mockMvc.perform(get("/api/smes/{smeId}/forecast", realSmeId)
+                        .param("endDate", "2024-01-03"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/smes/{smeId}/forecast/readiness", realSmeId)
+                        .param("endDate", "2024-01-03"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void readinessEnforcesZeroTransactionsInsufficientHistory60dBoundsAndTenantIsolation() throws Exception {
+        // Synthetic FS1 SME with transactions exists in DB, must never bleed into real SME readiness
+        long syntheticSmeId = records.createSyntheticSme("SYNTHETIC FS1-20261018-B Readiness Fixture", "USD");
+        extraSmeIds.add(syntheticSmeId);
+        records.recordTransaction(syntheticSmeId, "USD", LocalDate.of(2024, 1, 1), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("5000.00"));
+
+        String realEmail = "readiness-owner-" + UUID.randomUUID() + "@test.local";
+        extraEmails.add(realEmail);
+        TestPrincipal realOwner = createUserAndToken(realEmail, "Readiness Owner", "SME_OWNER");
+        long realSmeId = records.createSme("Fresh Real SME", "USD");
+        extraSmeIds.add(realSmeId);
+        assignSme(realOwner.profile().id(), realSmeId, UserSmeRepository.ROLE_OWNER);
+        jdbc.update(
+                "UPDATE smes SET opening_cash_date = ?, opening_cash_amount = ?::numeric WHERE id = ?",
+                LocalDate.of(2024, 1, 1), "1000.00", realSmeId);
+
+        // 1) Zero transactions despite 200-day calendar span -> ready=false, maxSupportedHorizon=0, recommendedModel=null
+        mockMvc.perform(get("/api/smes/{smeId}/forecast/readiness", realSmeId)
+                        .header(HttpHeaders.AUTHORIZATION, realOwner.authorizationHeader())
+                        .param("endDate", "2024-07-18")
+                        .param("horizons", "7,14,30,60")
+                        .param("model", "ensemble_ml"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.smeId").value(realSmeId))
+                .andExpect(jsonPath("$.recordedTransactionCount").value(0))
+                .andExpect(jsonPath("$.availableHistoryDays").value(200))
+                .andExpect(jsonPath("$.minimumHistoryDaysRequired").value(197))
+                .andExpect(jsonPath("$.ready").value(false))
+                .andExpect(jsonPath("$.maxSupportedHorizon").value(0))
+                .andExpect(jsonPath("$.recommendedModel").doesNotExist())
+                .andExpect(jsonPath("$.guidance").value(org.hamcrest.Matchers.containsString("No recorded cash movements")));
+
+        // Record 1 real transaction on 2024-01-05
+        records.recordTransaction(realSmeId, "USD", LocalDate.of(2024, 1, 5), "INFLOW", "CUSTOMER_RECEIPT", new BigDecimal("300.00"));
+
+        // 2) Short span (10 days) -> insufficient even for naive at 60d
+        mockMvc.perform(get("/api/smes/{smeId}/forecast/readiness", realSmeId)
+                        .header(HttpHeaders.AUTHORIZATION, realOwner.authorizationHeader())
+                        .param("endDate", "2024-01-10")
+                        .param("horizons", "7,14,30,60")
+                        .param("model", "ensemble_ml"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recordedTransactionCount").value(1))
+                .andExpect(jsonPath("$.availableHistoryDays").value(10))
+                .andExpect(jsonPath("$.minimumHistoryDaysRequired").value(197))
+                .andExpect(jsonPath("$.ready").value(false))
+                .andExpect(jsonPath("$.maxSupportedHorizon").value(0))
+                .andExpect(jsonPath("$.recommendedModel").doesNotExist())
+                .andExpect(jsonPath("$.guidance").value(org.hamcrest.Matchers.containsString("Insufficient history")));
+
+        // 3) Intermediate span (115 days: 2024-01-01..2024-04-24) -> not ready for ensemble_ml@30d (139), recommends drift_calendar (109)
+        mockMvc.perform(get("/api/smes/{smeId}/forecast/readiness", realSmeId)
+                        .header(HttpHeaders.AUTHORIZATION, realOwner.authorizationHeader())
+                        .param("endDate", "2024-04-24")
+                        .param("horizons", "7,30")
+                        .param("model", "ensemble_ml"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableHistoryDays").value(115))
+                .andExpect(jsonPath("$.minimumHistoryDaysRequired").value(139))
+                .andExpect(jsonPath("$.ready").value(false))
+                .andExpect(jsonPath("$.maxSupportedHorizon").value(6))
+                .andExpect(jsonPath("$.recommendedModel").value("drift_calendar"));
+
+        // 4) Sufficient span (200 days: 2024-01-01..2024-07-18) -> ready for ensemble_ml@60d (197), maxSupportedHorizon=61
+        mockMvc.perform(get("/api/smes/{smeId}/forecast/readiness", realSmeId)
+                        .header(HttpHeaders.AUTHORIZATION, realOwner.authorizationHeader())
+                        .param("endDate", "2024-07-18")
+                        .param("horizons", "7,14,30,60")
+                        .param("model", "ensemble_ml"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableHistoryDays").value(200))
+                .andExpect(jsonPath("$.minimumHistoryDaysRequired").value(197))
+                .andExpect(jsonPath("$.ready").value(true))
+                .andExpect(jsonPath("$.maxSupportedHorizon").value(61))
+                .andExpect(jsonPath("$.recommendedModel").value("ensemble_ml"));
+    }
+
+    @Test
+    void assignedAnalystCanReadForecastAndReadinessWhileUnassignedAnalystIsDenied() throws Exception {
+        String assignedEmail = "assigned-analyst-" + UUID.randomUUID() + "@test.local";
+        String unassignedEmail = "unassigned-analyst-" + UUID.randomUUID() + "@test.local";
+        extraEmails.add(assignedEmail);
+        extraEmails.add(unassignedEmail);
+        TestPrincipal assignedAnalyst = createUserAndToken(assignedEmail, "Assigned Analyst", "BANK_ANALYST");
+        TestPrincipal unassignedAnalyst = createUserAndToken(unassignedEmail, "Unassigned Analyst", "BANK_ANALYST");
+        assignSme(assignedAnalyst.profile().id(), smeId, UserSmeRepository.ROLE_ASSIGNED_ANALYST);
+
+        mockMvc.perform(get("/api/smes/{smeId}/forecast/readiness", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, assignedAnalyst.authorizationHeader())
+                        .param("openingDate", "2024-01-01")
+                        .param("endDate", "2024-01-03"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.smeId").value(smeId));
+
+        mockMvc.perform(get("/api/smes/{smeId}/forecast/readiness", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, unassignedAnalyst.authorizationHeader())
+                        .param("openingDate", "2024-01-01")
+                        .param("endDate", "2024-01-03"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/smes/{smeId}/forecast", smeId)
+                        .header(HttpHeaders.AUTHORIZATION, unassignedAnalyst.authorizationHeader())
+                        .param("openingDate", "2024-01-01")
+                        .param("openingAmount", "5000.00")
+                        .param("currency", "USD")
+                        .param("endDate", "2024-01-03"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(forecastClient);
+    }
+
     private long insertInvoice(
+            String reference,
+            String direction,
+            String amount,
+            String paymentStatus,
+            LocalDate issueDate,
+            LocalDate dueDate) {
+        return insertInvoiceForSme(smeId, reference, direction, amount, paymentStatus, issueDate, dueDate);
+    }
+
+    private long insertInvoiceForSme(
+            long targetSmeId,
             String reference,
             String direction,
             String amount,
@@ -551,7 +820,7 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
         return jdbc.queryForObject("""
                 INSERT INTO invoices(sme_id, currency, reference, direction, amount, payment_status, issue_date, due_date)
                 VALUES (?, 'USD', ?, ?, ?::numeric, ?, ?, ?) RETURNING id
-                """, Long.class, smeId, reference, direction, amount, paymentStatus, issueDate, dueDate);
+                """, Long.class, targetSmeId, reference, direction, amount, paymentStatus, issueDate, dueDate);
     }
 
     private void insertLinkedTransaction(
@@ -560,9 +829,19 @@ class ForecastControllerIntegrationTests extends PostgresTestSupport {
             String direction,
             String type,
             String amount) {
+        insertLinkedTransactionForSme(smeId, invoiceId, bookedDate, direction, type, amount);
+    }
+
+    private void insertLinkedTransactionForSme(
+            long targetSmeId,
+            long invoiceId,
+            LocalDate bookedDate,
+            String direction,
+            String type,
+            String amount) {
         jdbc.update("""
                 INSERT INTO financial_transactions(sme_id, currency, invoice_id, booked_date, direction, transaction_type, amount)
                 VALUES (?, 'USD', ?, ?, ?, ?, ?::numeric)
-                """, smeId, invoiceId, bookedDate, direction, type, amount);
+                """, targetSmeId, invoiceId, bookedDate, direction, type, amount);
     }
 }

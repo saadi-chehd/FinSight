@@ -1,10 +1,14 @@
 jest.mock('expo/virtual/env', () => ({ env: process.env }), { virtual: true });
 
-jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn(async () => null),
-  setItemAsync: jest.fn(async () => {}),
-  deleteItemAsync: jest.fn(async () => {}),
-}));
+jest.mock(
+  'expo-secure-store',
+  () => ({
+    getItemAsync: jest.fn(async () => null),
+    setItemAsync: jest.fn(async () => {}),
+    deleteItemAsync: jest.fn(async () => {}),
+  }),
+  { virtual: true },
+);
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,

@@ -251,6 +251,154 @@ class FinancialCalculatorTests {
         assertEquals(money("250.00"), agingBucket(aging.payables(), AgingBucketKind.DAYS_61_90).outstanding());
     }
 
+    @Test
+    void multiYearMultiTransactionRollForwardPreservesExactTwoDecimalPrecisionWithoutDrift() {
+        LocalDate startDate = LocalDate.of(2024, 1, 1);
+        LocalDate endDate = LocalDate.of(2024, 12, 31); // leap year: 366 days
+        List<Movement> movements = new java.util.ArrayList<>();
+        BigDecimal expectedInflows = Money.ZERO;
+        BigDecimal expectedOutflows = Money.ZERO;
+        // Amounts deliberately chosen to trigger IEEE-754 binary floating-point drift if computed with double.
+        String[] inflowAmounts = {"0.10", "0.20", "0.07", "19.99", "33.33", "0.01"};
+        String[] outflowAmounts = {"0.03", "0.09", "14.45", "66.67", "0.02"};
+        long id = 1;
+        for (int day = 0; day < 366; day++) {
+            LocalDate date = startDate.plusDays(day);
+            if (day % 5 == 0) {
+                continue; // empty day carries balance forward unchanged
+            }
+            String inAmt = inflowAmounts[day % inflowAmounts.length];
+            movements.add(new Movement(id++, null, date, "USD", Direction.INFLOW, money(inAmt)));
+            expectedInflows = expectedInflows.add(money(inAmt));
+            if (day % 2 == 0) {
+                String inAmt2 = inflowAmounts[(day + 2) % inflowAmounts.length];
+                movements.add(new Movement(id++, null, date, "USD", Direction.INFLOW, money(inAmt2)));
+                expectedInflows = expectedInflows.add(money(inAmt2));
+            }
+            String outAmt = outflowAmounts[day % outflowAmounts.length];
+            movements.add(new Movement(id++, null, date, "USD", Direction.OUTFLOW, money(outAmt)));
+            expectedOutflows = expectedOutflows.add(money(outAmt));
+        }
+
+        BigDecimal openingAmt = money("1000.05");
+        CashFlowReport report = calculator.cashFlow(
+            1L, new OpeningCash(startDate, "USD", openingAmt), endDate, movements, money("50.00"), 3660);
+
+        assertEquals(366, report.days().size());
+        assertEquals(LocalDate.of(2024, 2, 29), report.days().get(59).date());
+
+        BigDecimal runningOpening = openingAmt;
+        BigDecimal summedIn = Money.ZERO;
+        BigDecimal summedOut = Money.ZERO;
+        for (DailyCashFlow day : report.days()) {
+            assertEquals(2, day.openingBalance().scale());
+            assertEquals(2, day.inflow().scale());
+            assertEquals(2, day.outflow().scale());
+            assertEquals(2, day.netMovement().scale());
+            assertEquals(2, day.closingBalance().scale());
+            assertEquals(runningOpening, day.openingBalance());
+            assertEquals(day.inflow().subtract(day.outflow()), day.netMovement());
+            assertEquals(day.openingBalance().add(day.netMovement()), day.closingBalance());
+            summedIn = summedIn.add(day.inflow());
+            summedOut = summedOut.add(day.outflow());
+            runningOpening = day.closingBalance();
+        }
+
+        assertEquals(expectedInflows, summedIn);
+        assertEquals(expectedOutflows, summedOut);
+        BigDecimal expectedClosing = openingAmt.add(expectedInflows).subtract(expectedOutflows);
+        assertEquals(expectedClosing, report.days().get(report.days().size() - 1).closingBalance());
+    }
+
+    @Test
+    void agingReportReconcilesWithSixBucketInvoiceSummaryAtAllBoundaryEdges() {
+        LocalDate asOf = LocalDate.of(2026, 7, 15);
+        LocalDate issued = LocalDate.of(2026, 1, 1);
+        var invoices = List.of(
+            // Receivables (INFLOW) hitting every exact boundary: -5, 0, 1, 30, 31, 60, 61, 90, 91 days past due
+            invoice(1, Direction.INFLOW, "10.01", PaymentStatus.UNPAID, issued, asOf.plusDays(5)),
+            invoice(2, Direction.INFLOW, "20.02", PaymentStatus.UNPAID, issued, asOf),
+            invoice(3, Direction.INFLOW, "30.03", PaymentStatus.UNPAID, issued, asOf.minusDays(1)),
+            invoice(4, Direction.INFLOW, "40.04", PaymentStatus.UNPAID, issued, asOf.minusDays(30)),
+            invoice(5, Direction.INFLOW, "50.05", PaymentStatus.UNPAID, issued, asOf.minusDays(31)),
+            invoice(6, Direction.INFLOW, "60.06", PaymentStatus.UNPAID, issued, asOf.minusDays(60)),
+            invoice(7, Direction.INFLOW, "70.07", PaymentStatus.UNPAID, issued, asOf.minusDays(61)),
+            invoice(8, Direction.INFLOW, "80.08", PaymentStatus.UNPAID, issued, asOf.minusDays(90)),
+            invoice(9, Direction.INFLOW, "90.09", PaymentStatus.UNPAID, issued, asOf.minusDays(91)),
+            // Payables (OUTFLOW) across boundaries plus partial, paid, cancelled, and future-issued
+            invoice(10, Direction.OUTFLOW, "15.10", PaymentStatus.UNPAID, issued, asOf),
+            invoice(11, Direction.OUTFLOW, "25.20", PaymentStatus.PARTIALLY_PAID, issued, asOf.minusDays(30)),
+            invoice(12, Direction.OUTFLOW, "35.30", PaymentStatus.UNPAID, issued, asOf.minusDays(60)),
+            invoice(13, Direction.OUTFLOW, "45.40", PaymentStatus.UNPAID, issued, asOf.minusDays(90)),
+            invoice(14, Direction.OUTFLOW, "55.50", PaymentStatus.UNPAID, issued, asOf.minusDays(120)),
+            invoice(15, Direction.OUTFLOW, "99.99", PaymentStatus.PAID, issued, asOf.minusDays(45)),
+            invoice(16, Direction.INFLOW, "88.88", PaymentStatus.CANCELLED, issued, asOf.minusDays(100)),
+            invoice(17, Direction.INFLOW, "77.77", PaymentStatus.UNPAID, asOf.plusDays(1), asOf.plusDays(10))
+        );
+        var payments = List.of(
+            new Movement(1, 5L, issued.plusDays(20), "USD", Direction.INFLOW, money("10.05")), // partial AR -> 40.00 left
+            new Movement(2, 11L, issued.plusDays(20), "USD", Direction.OUTFLOW, money("5.20")), // partial AP -> 20.00 left
+            new Movement(3, 15L, issued.plusDays(20), "USD", Direction.OUTFLOW, money("99.99")), // paid AP -> 0.00 left
+            new Movement(4, 9L, asOf.plusDays(1), "USD", Direction.INFLOW, money("90.09")) // post-cutoff payment ignored!
+        );
+
+        InvoiceSummary summary = calculator.invoiceSummary(1L, "USD", asOf, invoices, payments);
+        AgingReport aging = calculator.agingReport(1L, "USD", asOf, invoices, payments);
+
+        // Verify exact 6 invoice summary buckets (2 directions x 3 statuses)
+        assertEquals(6, summary.buckets().size());
+        assertEquals(5, aging.receivables().buckets().size());
+        assertEquals(5, aging.payables().buckets().size());
+
+        // Receivables exact buckets
+        assertEquals(money("30.03"), agingBucket(aging.receivables(), AgingBucketKind.NOT_YET_DUE).outstanding());
+        assertEquals(2, agingBucket(aging.receivables(), AgingBucketKind.NOT_YET_DUE).count());
+        assertEquals(money("70.07"), agingBucket(aging.receivables(), AgingBucketKind.DAYS_1_30).outstanding());
+        assertEquals(2, agingBucket(aging.receivables(), AgingBucketKind.DAYS_1_30).count());
+        assertEquals(money("100.06"), agingBucket(aging.receivables(), AgingBucketKind.DAYS_31_60).outstanding());
+        assertEquals(2, agingBucket(aging.receivables(), AgingBucketKind.DAYS_31_60).count());
+        assertEquals(money("150.15"), agingBucket(aging.receivables(), AgingBucketKind.DAYS_61_90).outstanding());
+        assertEquals(2, agingBucket(aging.receivables(), AgingBucketKind.DAYS_61_90).count());
+        assertEquals(money("90.09"), agingBucket(aging.receivables(), AgingBucketKind.OVER_90).outstanding());
+        assertEquals(1, agingBucket(aging.receivables(), AgingBucketKind.OVER_90).count());
+
+        // Payables exact buckets
+        assertEquals(money("15.10"), agingBucket(aging.payables(), AgingBucketKind.NOT_YET_DUE).outstanding());
+        assertEquals(money("20.00"), agingBucket(aging.payables(), AgingBucketKind.DAYS_1_30).outstanding());
+        assertEquals(money("35.30"), agingBucket(aging.payables(), AgingBucketKind.DAYS_31_60).outstanding());
+        assertEquals(money("45.40"), agingBucket(aging.payables(), AgingBucketKind.DAYS_61_90).outstanding());
+        assertEquals(money("55.50"), agingBucket(aging.payables(), AgingBucketKind.OVER_90).outstanding());
+
+        // Exact reconciliation between 6-bucket InvoiceSummary and 5-bucket AR/AP AgingReport
+        for (Direction direction : Direction.values()) {
+            DirectionAging dirAging = direction == Direction.INFLOW ? aging.receivables() : aging.payables();
+            BigDecimal summaryOutstanding = summary.buckets().stream()
+                .filter(b -> b.direction() == direction)
+                .map(InvoiceBucket::outstanding)
+                .reduce(Money.ZERO, BigDecimal::add);
+            BigDecimal summaryOverdue = summary.buckets().stream()
+                .filter(b -> b.direction() == direction)
+                .map(InvoiceBucket::overdueOutstanding)
+                .reduce(Money.ZERO, BigDecimal::add);
+            long summaryOverdueCount = summary.buckets().stream()
+                .filter(b -> b.direction() == direction)
+                .mapToLong(InvoiceBucket::overdueCount)
+                .sum();
+            BigDecimal agingBucketSum = dirAging.buckets().stream()
+                .map(AgingBucketSummary::outstanding)
+                .reduce(Money.ZERO, BigDecimal::add);
+            long agingBucketCount = dirAging.buckets().stream()
+                .mapToLong(AgingBucketSummary::count)
+                .sum();
+
+            assertEquals(summaryOutstanding, dirAging.totalOutstanding());
+            assertEquals(agingBucketSum, dirAging.totalOutstanding());
+            assertEquals(agingBucketCount, dirAging.openCount());
+            assertEquals(summaryOverdue, dirAging.overdueOutstanding());
+            assertEquals(summaryOverdueCount, dirAging.overdueCount());
+        }
+    }
+
     private static AgingBucketSummary agingBucket(DirectionAging aging, AgingBucketKind kind) {
         return aging.buckets().stream().filter(b -> b.bucket() == kind).findFirst().orElseThrow();
     }

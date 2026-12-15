@@ -59,6 +59,9 @@ public class FinancialReportService {
         String currency = repository.currency(smeId);
         CashFlowReport cashFlow = null;
         if (optionalOpening != null) {
+            if (optionalOpening.date() == null) {
+                throw new IllegalArgumentException("Opening date is required");
+            }
             Money.exact(optionalOpening.amount());
             Money.currency(optionalOpening.currency());
             if (!currency.equals(optionalOpening.currency())) {

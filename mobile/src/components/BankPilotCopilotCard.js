@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -18,12 +18,43 @@ import GlassCard from './GlassCard';
 export const COPILOT_ADVISORY_NOTICE =
   'Advisory review copilot grounded in verified ledger evidence and conditional estimates. Human analysts retain full decision accountability.';
 
+export const MAX_COPILOT_MESSAGES = 10;
+export const MAX_COPILOT_MESSAGE_CHARS = 2000;
+export const MAX_COPILOT_TOTAL_CHARS = 8000;
+
 export const COPILOT_QUICK_PROMPTS = [
   'What should I check next for this SME?',
   'Summarize overdue receivables and top invoices',
   'Review liquidity warnings and minimum cash',
   'Inspect 30d forecast and 95% lower bound',
 ];
+
+export function buildCopilotRequestMessages(history, nextPrompt) {
+  const trimmedNext = String(nextPrompt ?? '').trim();
+  if (!trimmedNext) return [];
+  const clippedNext = trimmedNext.slice(0, MAX_COPILOT_MESSAGE_CHARS);
+  const candidates = [
+    ...(Array.isArray(history) ? history : [])
+      .filter((msg) => msg?.role === 'user' && typeof msg?.content === 'string' && msg.content.trim())
+      .map((msg) => ({
+        role: 'user',
+        content: msg.content.trim().slice(0, MAX_COPILOT_MESSAGE_CHARS),
+      })),
+    { role: 'user', content: clippedNext },
+  ].slice(-MAX_COPILOT_MESSAGES);
+
+  const selected = [];
+  let totalChars = 0;
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    const entry = candidates[i];
+    if (selected.length > 0 && totalChars + entry.content.length > MAX_COPILOT_TOTAL_CHARS) {
+      break;
+    }
+    selected.unshift(entry);
+    totalChars += entry.content.length;
+  }
+  return selected;
+}
 
 const EMPTY_COPILOT_STATE = {
   messages: [],
@@ -32,7 +63,7 @@ const EMPTY_COPILOT_STATE = {
   error: null,
 };
 
-function getEngineBadgeMeta(engineMode) {
+export function getEngineBadgeMeta(engineMode) {
   if (engineMode === 'GEMINI_AI') {
     return { tone: 'emerald', label: 'Gemini AI' };
   }
@@ -56,6 +87,22 @@ export function BankPilotCopilotCard({
   const error = state.error || null;
   const abortRef = useRef(null);
 
+  useEffect(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+  }, [sme?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+    };
+  }, []);
+
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const engineBadge = getEngineBadgeMeta(lastAssistant?.engineMode);
   const advisoryNotice = lastAssistant?.advisoryNotice || COPILOT_ADVISORY_NOTICE;
@@ -73,12 +120,7 @@ export function BankPilotCopilotCard({
       content: trimmed,
     };
     const priorInput = input;
-    const requestMessages = [
-      ...messages
-        .filter((msg) => msg?.role === 'user' && msg?.content)
-        .map((msg) => ({ role: 'user', content: msg.content })),
-      { role: 'user', content: trimmed },
-    ].slice(-10);
+    const requestMessages = buildCopilotRequestMessages(messages, trimmed);
 
     onUpdateState(sme.id, (prev) => ({
       ...(prev || EMPTY_COPILOT_STATE),
@@ -107,6 +149,10 @@ export function BankPilotCopilotCard({
         },
         controller.signal,
       );
+
+      if (controller.signal.aborted) {
+        return;
+      }
 
       const assistantMsg = {
         id: `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -270,7 +316,11 @@ export function BankPilotCopilotCard({
                         label={`30d (${ev.forecastModel || selectedModel})`}
                         value={
                           ev.forecast30d != null
-                            ? `${formatMoneyDisplay(ev.forecast30d, currency)} (L95 ${formatMoneyDisplay(ev.forecast30dLower95, currency)})`
+                            ? `${formatMoneyDisplay(ev.forecast30d, currency)}${
+                                ev.forecast30dLower95 != null
+                                  ? ` (L95 ${formatMoneyDisplay(ev.forecast30dLower95, currency)})`
+                                  : ''
+                              }`
                             : '—'
                         }
                       />

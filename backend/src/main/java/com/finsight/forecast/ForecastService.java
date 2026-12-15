@@ -150,8 +150,8 @@ public class ForecastService {
         }
 
         int minRequired = minRequiredHistoryDays(model, maxHorizon);
-        int maxSupportedHorizon = maxSupportedHorizon(model, availableDays);
         boolean hasTransactions = span.count() > 0;
+        int maxSupportedHorizon = hasTransactions ? maxSupportedHorizon(model, availableDays) : 0;
         boolean ready = hasTransactions && availableDays >= minRequired;
         String recommendedModel = selectRecommendedModel(hasTransactions, availableDays, maxHorizon);
         String guidance = buildReadinessGuidance(

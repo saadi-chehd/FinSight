@@ -13,7 +13,7 @@ jest.mock('expo-secure-store', () => {
     __clear: () => store.clear(),
     __has: (key) => store.has(key),
   };
-});
+}, { virtual: true });
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   const store = new Map();

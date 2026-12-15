@@ -161,11 +161,11 @@ public class GeminiCopilotClient {
         if (!parts.isArray() || parts.isEmpty()) {
             return Optional.empty();
         }
-        JsonNode textNode = parts.get(0).get("text");
-        if (textNode == null || !textNode.isString()) {
+        String rawText = extractResponseText(parts);
+        if (rawText == null) {
             return Optional.empty();
         }
-        String cleaned = stripCodeFences(textNode.asString());
+        String cleaned = stripCodeFences(rawText);
         if (cleaned.isBlank()) {
             return Optional.empty();
         }
@@ -191,6 +191,30 @@ public class GeminiCopilotClient {
             }
         }
         return Optional.of(new AiDraft(reply, steps));
+    }
+
+    private static String extractResponseText(JsonNode parts) {
+        String fallback = null;
+        for (JsonNode part : parts) {
+            if (part == null || !part.isObject()) {
+                continue;
+            }
+            JsonNode textNode = part.get("text");
+            if (textNode == null || !textNode.isString()) {
+                continue;
+            }
+            String text = textNode.asString();
+            if (text.isBlank()) {
+                continue;
+            }
+            if (!part.path("thought").asBoolean(false)) {
+                return text;
+            }
+            if (fallback == null) {
+                fallback = text;
+            }
+        }
+        return fallback;
     }
 
     static String stripCodeFences(String text) {

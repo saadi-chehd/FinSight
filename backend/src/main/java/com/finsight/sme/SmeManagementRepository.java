@@ -127,7 +127,7 @@ public class SmeManagementRepository {
             UPDATE smes
             SET opening_cash_date = :openingDate,
                 opening_cash_amount = :openingAmount,
-                opening_cash_updated_at = CURRENT_TIMESTAMP
+                opening_cash_updated_at = clock_timestamp()
             WHERE id = :smeId
             RETURNING id, name, currency, created_at, is_synthetic, archived_at,
                       opening_cash_date, opening_cash_amount, opening_cash_updated_at
@@ -152,11 +152,11 @@ public class SmeManagementRepository {
         jdbc.sql("""
             INSERT INTO sme_opening_balance_audit (
                 sme_id, currency, previous_date, previous_amount,
-                new_date, new_amount, changed_by_user_id, note
+                new_date, new_amount, changed_by_user_id, note, created_at
             )
             VALUES (
                 :smeId, :currency, :previousDate, :previousAmount,
-                :newDate, :newAmount, :changedByUserId, :note
+                :newDate, :newAmount, :changedByUserId, :note, clock_timestamp()
             )
             """)
             .param("smeId", smeId)
@@ -176,7 +176,7 @@ public class SmeManagementRepository {
                    new_date, new_amount, changed_by_user_id, note, created_at
             FROM sme_opening_balance_audit
             WHERE sme_id = :smeId
-            ORDER BY created_at DESC, id DESC
+            ORDER BY id DESC
             """)
             .param("smeId", smeId)
             .query((rs, row) -> {

@@ -427,6 +427,118 @@ class ForecastApiTests(unittest.TestCase):
                     self.assertEqual(format(fc.upper_95, ".2f"), forecasts[h]["interval_95"]["upper"])
                     self.assertEqual(fc.residual_count, forecasts[h]["residual_count"])
 
+    def test_post_forecast_exact_parity_across_all_fs1_smes_and_horizons_7_14_30_60(self):
+        origin = date(2025, 6, 15)
+        multi_horizons = [7, 14, 30, 60]
+        for series in self.dataset.series:
+            history = series.history(origin)
+            open_invs = self.ledgers[series.company_key].open_invoices_as_of(origin)
+            payload_history = [
+                {"date": obs.day.isoformat(), "closing_balance": format(obs.closing, ".2f")}
+                for obs in history.observations
+            ]
+            payload_invoices = [
+                {
+                    "direction": inv.direction,
+                    "due_date": inv.due_date.isoformat(),
+                    "outstanding": format(inv.outstanding, ".2f"),
+                }
+                for inv in open_invs
+            ]
+            for model in ALL_MODELS:
+                with self.subTest(sme=series.company_key, model=model):
+                    use_inv = model in ("invoice_aware_ml", "ensemble_ml")
+                    expected = predict_with_intervals_ml(
+                        history,
+                        multi_horizons,
+                        model,
+                        open_invoices=open_invs if use_inv else None,
+                    )
+                    req_json = {
+                        "currency": series.currency,
+                        "history": payload_history,
+                        "horizons": multi_horizons,
+                        "model": model,
+                    }
+                    if use_inv:
+                        req_json["open_invoices"] = payload_invoices
+                    resp = self.client.post("/forecast", json=req_json)
+                    self.assertEqual(200, resp.status_code, msg=resp.text)
+                    body = resp.json()
+                    forecasts = {item["horizon_days"]: item for item in body["forecasts"]}
+                    self.assertEqual(multi_horizons, [item["horizon_days"] for item in body["forecasts"]])
+                    for h in multi_horizons:
+                        fc = expected.forecasts[h]
+                        self.assertEqual(format(fc.predicted, ".2f"), forecasts[h]["predicted_closing_balance"])
+                        self.assertEqual(format(fc.lower_80, ".2f"), forecasts[h]["interval_80"]["lower"])
+                        self.assertEqual(format(fc.upper_80, ".2f"), forecasts[h]["interval_80"]["upper"])
+                        self.assertEqual(format(fc.lower_95, ".2f"), forecasts[h]["interval_95"]["lower"])
+                        self.assertEqual(format(fc.upper_95, ".2f"), forecasts[h]["interval_95"]["upper"])
+                        self.assertEqual(fc.residual_count, forecasts[h]["residual_count"])
+
+        # Horizon-batch invariance over HTTP: requesting [7] vs [7, 35] vs [7, 14, 30, 60] yields identical h=7 output
+        series0 = self.dataset.series[0]
+        hist0 = series0.history(origin)
+        payload_history0 = [
+            {"date": obs.day.isoformat(), "closing_balance": format(obs.closing, ".2f")}
+            for obs in hist0.observations
+        ]
+        for model in ("drift_calendar", "gbdt_direct", "ensemble_ml"):
+            with self.subTest(batch_invariance_model=model):
+                r_single = self.client.post(
+                    "/forecast",
+                    json={"currency": "USD", "history": payload_history0, "horizons": [7], "model": model},
+                )
+                r_shifted = self.client.post(
+                    "/forecast",
+                    json={"currency": "USD", "history": payload_history0, "horizons": [7, 35], "model": model},
+                )
+                r_quad = self.client.post(
+                    "/forecast",
+                    json={"currency": "USD", "history": payload_history0, "horizons": [7, 14, 30, 60], "model": model},
+                )
+                self.assertEqual(200, r_single.status_code)
+                self.assertEqual(200, r_shifted.status_code)
+                self.assertEqual(200, r_quad.status_code)
+                self.assertEqual(r_single.json()["forecasts"][0], r_shifted.json()["forecasts"][0])
+                self.assertEqual(r_single.json()["forecasts"][0], r_quad.json()["forecasts"][0])
+
+    def test_post_forecast_insufficient_history_422_exact_boundary_all_models_30d_and_60d(self):
+        long_history = build_history_payload(days=210)
+        for max_h in (30, 60):
+            for model in ALL_MODELS:
+                required = min_required_history_days_all(model, max_h)
+                with self.subTest(model=model, max_h=max_h, required=required):
+                    too_short_payload: dict = {
+                        "currency": "USD",
+                        "history": long_history[: required - 1],
+                        "horizons": [7, max_h],
+                        "model": model,
+                    }
+                    exact_payload: dict = {
+                        "currency": "USD",
+                        "history": long_history[:required],
+                        "horizons": [7, max_h],
+                        "model": model,
+                    }
+                    if model == "invoice_aware_ml":
+                        too_short_payload["open_invoices"] = []
+                        exact_payload["open_invoices"] = []
+
+                    resp_422 = self.client.post("/forecast", json=too_short_payload)
+                    self.assertEqual(422, resp_422.status_code)
+                    detail = resp_422.json()["detail"]
+                    self.assertIn("Insufficient history", detail)
+                    self.assertIn(model, detail)
+                    self.assertIn(str(max_h), detail)
+                    self.assertIn(str(required), detail)
+                    self.assertIn(str(required - 1), detail)
+
+                    resp_200 = self.client.post("/forecast", json=exact_payload)
+                    self.assertEqual(200, resp_200.status_code, msg=resp_200.text)
+                    by_h = {item["horizon_days"]: item for item in resp_200.json()["forecasts"]}
+                    self.assertEqual(20, by_h[max_h]["residual_count"])
+
 
 if __name__ == "__main__":
     unittest.main()

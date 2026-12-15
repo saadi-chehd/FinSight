@@ -66,3 +66,54 @@ No build or test failures occurred in the final implementation run. The offline 
 The engine is an internal Java interface, not a financial REST API or dashboard. Browser visual rendering, simultaneous-writer concurrency behavior, performance/load, persistent opening-balance evidence, historical cancellation/reversal reconstruction, and real-company reconciliation are unverified or out of scope. PostgreSQL snapshot isolation is configured, but no concurrent-writer stress test was performed. No model performance, predictive accuracy, insolvency/default determination, or lending outcome is claimed.
 
 Calculation results are conditional on caller-supplied opening cash, current recorded transactions/links, explicit dates, and the configured threshold. An overdue invoice or negative modeled cash balance is review evidence, not proof of insolvency or loan default.
+
+---
+
+## Phase 3 Financial Engine Validation
+
+Phase 3 audited the Java deterministic financial engine and Phase 2 ledger/SME services (`FinancialCalculator`, `FinancialReportService`, `FinancialReadRepository`, `InvoiceManagementService`, `InvoiceManagementRepository`, `TransactionManagementService`, `TransactionManagementRepository`, `SmeManagementService`, `SmeManagementRepository`) and added dedicated unit and PostgreSQL integration validation tests covering precision, ledger lifecycle & aging, void exclusion, point-in-time historical reporting, multi-threaded concurrency, and cross-endpoint reconciliation.
+
+### Bugs & Consistency Gaps Identified and Fixed
+
+1. **Concurrent opening-balance audit ordering inversion (`backend/src/main/java/com/finsight/sme/SmeManagementRepository.java:125-184`)**:
+   - *Root cause*: `insertOpeningBalanceAudit` relied on PostgreSQL `CURRENT_TIMESTAMP` (transaction-start time, evaluated *before* acquiring the `smes FOR UPDATE` row lock) while `listOpeningBalanceAudit` sorted `ORDER BY created_at DESC, id DESC`. Under concurrent `PUT /api/smes/{smeId}/opening-balance` requests, a transaction that started earlier but acquired the row lock second recorded an earlier `created_at`, inverting the audit chain and reporting a superseded amount as newest.
+   - *Fix*: Record `clock_timestamp()` under the `FOR UPDATE` lock in `updateOpeningBalance` and `insertOpeningBalanceAudit`, and order `listOpeningBalanceAudit` by `ORDER BY id DESC` (strict lock-serialized identity order). Zero schema or migration changes required.
+2. **Multi-query read snapshot isolation in invoice reads (`backend/src/main/java/com/finsight/ledger/InvoiceManagementService.java:101-133`)**:
+   - *Root cause*: `listInvoices` (count + paged select) and `getInvoice` (invoice totals + linked payments list) ran under default `READ COMMITTED` instead of `REPEATABLE_READ`, allowing a concurrent payment commit between the two queries to produce inconsistent `paidToDate` vs. `payments` or `totalElements` vs. `items`.
+   - *Fix*: Upgraded both read-only transactions to `@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)` to match `FinancialReportService` and `FinancialApiRepository`.
+3. **Null opening date guard in `summarySnapshot` (`backend/src/main/java/com/finsight/financial/FinancialReportService.java:61-65`)**:
+   - *Root cause*: Passing a non-null `OpeningCash` with `date == null` into `FinancialReportService.summarySnapshot` threw `NullPointerException` in `ChronoUnit.DAYS.between(...)` instead of `IllegalArgumentException` (unlike `dailyCashFlow`).
+   - *Fix*: Added explicit `if (optionalOpening.date() == null)` validation throwing `IllegalArgumentException("Opening date is required")`.
+
+### Verified Cases & Automated Test Mapping
+
+| Validation area | Verified invariants & edge cases | Automated tests |
+| --- | --- | --- |
+| **1. Opening Balance Roll-Forward Precision** | Exact 2-decimal `BigDecimal` / `NUMERIC(19,2)` roll-forwards over 366-day leap-year and multi-day/multi-transaction windows using sub-dollar cent amounts (`0.10`, `0.20`, `0.07`, `19.99`, `33.33`, `66.67`) that drift under binary floats; exact `opening[d] == closing[d-1]` chain, telescoping `opening + sum(in) - sum(out) == closing`, empty-day carry, buffer/shortfall thresholds, and `summarySnapshot` null-date rejection. | `FinancialCalculatorTests.multiYearMultiTransactionRollForwardPreservesExactTwoDecimalPrecisionWithoutDrift`, `FinancialEngineValidationIntegrationTests.multiDayMultiTransactionPostgresRollForwardHasZeroRoundingDriftAndExactWarnings`, `FinancialCalculatorTests` (core precision suite), `FinancialEngineIntegrationTests` |
+| **2. Ledger Operations & Aging** | Standalone income/expense recording & editing; rejection of direct edits to invoice-linked payments (`409`); partial and full AR/AP payments; overpayment guards (`+0.01` over remaining -> `409`, post-settlement payment -> `409`); invoice amount update status transitions (`PAID` -> `PARTIALLY_PAID` -> `PAID`, reduction below paid -> `409`); exact calendar due-date overdue boundary (`dueDate` vs `dueDate + 1`); all **6 invoice summary buckets** (`INFLOW`/`OUTFLOW` × `UNPAID`/`PARTIALLY_PAID`/`PAID`) reconciled identically against all **5 AR/AP aging buckets** (`NOT_YET_DUE`, `DAYS_1_30`, `DAYS_31_60`, `DAYS_61_90`, `OVER_90`) at exact boundary days (`0, 1, 30, 31, 60, 61, 90, 91`). | `FinancialCalculatorTests.agingReportReconcilesWithSixBucketInvoiceSummaryAtAllBoundaryEdges`, `FinancialCalculatorTests.computesDeterministicArApAgingBucketsAtExactBoundaryDays`, `FinancialEngineValidationIntegrationTests.ledgerOperationsStatusTransitionsOverpaymentGuardsSixSummaryBucketsAndFiveAgingBuckets`, `Phase2FinancialManagementIntegrationTests.invoicesPaymentsOverpaymentIdempotencyCancellationAndCashReconciliationWorkEndToEnd` |
+| **3. Voided Transaction Exclusion** | Voiding standalone transactions and linked invoice payments preserves audit records (`includeVoided=true`), rejects double-void and post-void edits (`409`), restores invoice status/outstanding atomically, and strictly excludes voided rows from `/cash-flow`, `/invoices/summary`, `/aging`, `/summary`, default `/transactions`, `/forecast/readiness` (`recordedTransactionCount`), and `/forecast` (`ensemble_ml` `history` & `openInvoices` payloads). | `FinancialEngineValidationIntegrationTests.voidedTransactionsAreStrictlyExcludedFromCashFlowInvoiceTotalsAgingReadinessAndForecasts`, `Phase2FinancialManagementIntegrationTests.invoicesPaymentsOverpaymentIdempotencyCancellationAndCashReconciliationWorkEndToEnd` |
+| **4. Point-in-Time Historical Reporting** | Historical `asOfDate`/`endDate` cutoff strictly excludes future-issued invoices, post-cutoff invoice settlements, and post-cutoff standalone transactions across `/cash-flow`, `/invoices/summary`, `/aging`, `/summary`, `/invoices`, `/invoices/{id}`, and `/forecast` (`ensemble_ml` `history` and `openInvoices`), while advancing cutoff cleanly reflects later ledger entries without mutating historical views. | `FinancialEngineValidationIntegrationTests.pointInTimeHistoricalReportingHasZeroFutureLeakageAcrossAllEndpoints`, `Phase2FinancialManagementIntegrationTests.historicalInvoiceListAndDetailMatchSummaryAndAgingAtAsOfDate`, `FinancialEngineIntegrationTests.invoiceSummariesUseLinkedPaymentsAndDoNotMutateStoredStatus` |
+| **5. Concurrency Consistency** | Multi-threaded PostgreSQL contention (`ExecutorService` + `CountDownLatch`) verifying: (a) 8 concurrent partial payments (`300.00` vs `1000.00` invoice -> exactly 3×`201`, 5×`409`) and 4 concurrent final-settlement races (`100.00` -> exactly 1×`201`, 3×`409`) with zero overpayments or double-settlements via `SELECT ... FOR UPDATE`; (b) 6 concurrent duplicate-`idempotencyKey` payments (1×`201`, 5×`409`); (c) 12 concurrent mixed standalone inflows/outflows reconciling to exact closing balance; (d) concurrent double-void, payment vs. invoice-total reduction, void vs. invoice cancellation, and archive vs. invoice creation with zero deadlocks and intact DB invariants; (e) 5 concurrent opening-balance updates forming a strictly ordered, unbroken audit chain matching persisted `smes.opening_cash_amount`. | `FinancialEngineValidationIntegrationTests.highContentionConcurrentPaymentsPreventOverpaymentAndDoubleSettlement`, `FinancialEngineValidationIntegrationTests.concurrentDuplicateIdempotencyKeysAndConcurrentMixedLedgerWritesMaintainExactBalances`, `FinancialEngineValidationIntegrationTests.concurrentVoidUpdateCancelAndOpeningBalanceRacesPreserveDbInvariantsWithoutDeadlock`, `Phase2FinancialManagementIntegrationTests.concurrentInvoicePaymentsCannotOverpayDueToRowLocking`, `Phase2FinancialManagementIntegrationTests.archiveSmeSerializesWithConcurrentInvoiceCreationWithoutDeadlockOrPostArchiveWrite` |
+| **6. Cross-Endpoint Ledger Consistency** | Exact `BigDecimal` reconciliation proving `/cash-flow`, `/invoices/summary`, `/aging`, `/summary`, `/transactions`, and `/forecast` (`ensemble_ml` `history` and `openInvoices`) agree to the cent on inflows, outflows, closing balances, invoice paid totals, open/overdue receivables & payables, and open-invoice schedules for both a **real user-created SME** (with voided, cancelled, partial, and post-cutoff records) and a **synthetic FS1 SME** loaded via `SyntheticDataLoader` at both mid-horizon (`start + 365d`) and end cutoffs. | `FinancialEngineValidationIntegrationTests.crossEndpointLedgerConsistencyHoldsForRealUserCreatedSme`, `FinancialEngineValidationIntegrationTests.crossEndpointLedgerConsistencyHoldsForSyntheticFs1SmeAtHistoricalAndEndCutoffs` |
+
+### Phase 3 Backend Test Results
+
+Command executed against local PostgreSQL 18.7 (`finsight_test` via `TEST_DB_URL` / `TEST_DB_USER` / `TEST_DB_PASSWORD`):
+
+```sh
+./backend/mvnw -f backend/pom.xml test -Dtest=FinancialCalculatorTests,FinancialEngineIntegrationTests,FinancialApiIntegrationTests,Phase2FinancialManagementIntegrationTests,FinancialEngineValidationIntegrationTests
+```
+
+| Test class | Tests | Failures | Errors | Skipped |
+| --- | ---: | ---: | ---: | ---: |
+| `FinancialCalculatorTests` | 28 | 0 | 0 | 0 |
+| `FinancialEngineIntegrationTests` | 7 | 0 | 0 | 0 |
+| `FinancialApiIntegrationTests` | 5 | 0 | 0 | 0 |
+| `Phase2FinancialManagementIntegrationTests` | 8 | 0 | 0 | 0 |
+| `FinancialEngineValidationIntegrationTests` | 9 | 0 | 0 | 0 |
+| **Total** | **57** | **0** | **0** | **0** |
+
+### Remaining Scope Boundaries
+
+- Point-in-time `asOfDate` reports remain date-cutoff views of the current ledger: `invoices` has `cancelled_at` but no historical status-transition log, so an invoice cancelled today is treated as cancelled on historical cutoffs as well (see [financial-engine.md](financial-engine.md)).
+- External bank-statement reconciliation, multi-currency FX conversion, and automated lending/credit decisions remain explicitly out of scope.

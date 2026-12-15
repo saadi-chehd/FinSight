@@ -23,9 +23,11 @@ from forecasting.experiments.cash_flow_ml import (
     InvoicePayment,
     InvoiceRecord,
     OpenInvoice,
+    _compute_ledger_timeline,
     artifacts_ml,
     evaluate_ml,
     load_invoice_ledgers,
+    min_fit_days_for_horizon,
     min_required_history_days_all,
     predict_horizons_ml,
     predict_with_intervals_ml,
@@ -326,6 +328,169 @@ class CashFlowMLLeakageTests(unittest.TestCase):
                             self.assertEqual(b1.forecasts, b2.forecasts)
                             self.assertEqual(b1.ensemble_weights, b2.ensemble_weights)
                             self.assertEqual(b1.open_invoice_count, b2.open_invoice_count)
+
+    def test_zero_leakage_strict_s_plus_h_le_origin_across_multi_horizons(self):
+        multi_horizons = (7, 14, 30, 60)
+        original = calendar_series(key="A", length=320)
+        base_ledger = build_synthetic_ledger(key="A", length=320)
+        train_end = START + timedelta(days=230)
+        test_end = START + timedelta(days=319)
+        cutoff = START + timedelta(days=245)
+
+        perturbed_series = Series(
+            "A",
+            "USD",
+            tuple(
+                Observation(obs.day, obs.closing + Decimal("15000.00") if obs.day > cutoff else obs.closing)
+                for obs in original.observations
+            ),
+        )
+        perturbed_invoices = tuple(
+            InvoiceRecord(
+                invoice_key=inv.invoice_key,
+                company_key=inv.company_key,
+                currency=inv.currency,
+                direction="OUTFLOW" if inv.direction == "INFLOW" else "INFLOW",
+                amount=inv.amount + Decimal("75000.00"),
+                issue_date=inv.issue_date,
+                due_date=inv.due_date + timedelta(days=3),
+            )
+            if inv.issue_date > cutoff
+            else inv
+            for inv in base_ledger.invoices
+        )
+        perturbed_payments = tuple(
+            InvoicePayment(
+                transaction_key=tx.transaction_key,
+                company_key=tx.company_key,
+                currency=tx.currency,
+                invoice_key=tx.invoice_key,
+                booked_date=tx.booked_date,
+                direction=tx.direction,
+                amount=Decimal("0.01"),
+            )
+            if tx.booked_date > cutoff
+            else tx
+            for tx in base_ledger.payments
+        )
+        perturbed_ledger = InvoiceLedger("A", "USD", perturbed_invoices, perturbed_payments)
+
+        before = evaluate_ml((original,), {"A": base_ledger}, train_end, test_end, horizons=multi_horizons)
+        after = evaluate_ml((perturbed_series,), {"A": perturbed_ledger}, train_end, test_end, horizons=multi_horizons)
+
+        before_early = _prediction_signature(r for r in before.predictions if r.origin <= cutoff)
+        after_early = _prediction_signature(r for r in after.predictions if r.origin <= cutoff)
+        self.assertTrue(before_early)
+        self.assertEqual(before_early, after_early)
+
+        # Verify residual_count never exceeds strictly past eligible origins (s + h <= origin)
+        for row in before.predictions:
+            origin_idx = (row.origin - START).days
+            min_fit_idx = min_fit_days_for_horizon(row.model, row.horizon_days) - 1
+            max_past_eligible = (origin_idx - row.horizon_days) - min_fit_idx + 1
+            self.assertLessEqual(row.residual_count, max_past_eligible)
+            self.assertGreaterEqual(row.residual_count, MIN_RESIDUAL_COUNT)
+
+    def test_ledger_timeline_matches_point_in_time_ledger_queries_on_fs1(self):
+        dataset = load_dataset(DATA)
+        ledgers = load_invoice_ledgers(DATA)
+        sample_days = (date(2024, 1, 1), date(2024, 6, 30), date(2024, 12, 31), date(2025, 6, 15), date(2025, 12, 31))
+        for item in dataset.series:
+            ledger = ledgers[item.company_key]
+            days = tuple(obs.day for obs in item.observations)
+            open_by_idx, stats_by_idx = _compute_ledger_timeline(days, ledger)
+            for sample_day in sample_days:
+                idx = (sample_day - days[0]).days
+                self.assertEqual(ledger.open_invoices_as_of(sample_day), open_by_idx[idx])
+                self.assertEqual(ledger.empirical_settlement_stats(sample_day), stats_by_idx[idx])
+
+
+class MultiHorizonParityAndGeneralizationTests(unittest.TestCase):
+    def test_horizon_batch_invariance_prevents_cross_horizon_coupling(self):
+        dataset = load_dataset(DATA)
+        ledgers = load_invoice_ledgers(DATA)
+        series = dataset.series[0]
+        ledger = ledgers[series.company_key]
+        origin = date(2025, 6, 15)
+        history = series.history(origin)
+        open_invs = ledger.open_invoices_as_of(origin)
+
+        for model in ALL_MODELS:
+            with self.subTest(model=model, mode="full_ledger"):
+                b_single = predict_with_intervals_ml(history, (7,), model, invoice_ledger=ledger)
+                b_pair = predict_with_intervals_ml(history, (7, 30), model, invoice_ledger=ledger)
+                b_shifted = predict_with_intervals_ml(history, (7, 35), model, invoice_ledger=ledger)
+                b_quad = predict_with_intervals_ml(history, (7, 14, 30, 60), model, invoice_ledger=ledger)
+                self.assertEqual(b_single.forecasts[7], b_pair.forecasts[7])
+                self.assertEqual(b_single.forecasts[7], b_shifted.forecasts[7])
+                self.assertEqual(b_single.forecasts[7], b_quad.forecasts[7])
+                self.assertEqual(b_pair.forecasts[30], b_quad.forecasts[30])
+                if model == "ensemble_ml":
+                    self.assertEqual(b_single.ensemble_weights[7], b_shifted.ensemble_weights[7])
+                    self.assertEqual(b_single.ensemble_weights[7], b_quad.ensemble_weights[7])
+
+            if model in ("invoice_aware_ml", "ensemble_ml"):
+                with self.subTest(model=model, mode="live_snapshot"):
+                    b_snap_single = predict_with_intervals_ml(history, (7,), model, open_invoices=open_invs)
+                    b_snap_shifted = predict_with_intervals_ml(history, (7, 35), model, open_invoices=open_invs)
+                    b_snap_quad = predict_with_intervals_ml(history, (7, 14, 30, 60), model, open_invoices=open_invs)
+                    self.assertEqual(b_snap_single.forecasts[7], b_snap_shifted.forecasts[7])
+                    self.assertEqual(b_snap_single.forecasts[7], b_snap_quad.forecasts[7])
+
+    def test_multi_horizon_7_14_30_60_evaluation_parity_and_metrics(self):
+        multi_horizons = (7, 14, 30, 60)
+        series_a = calendar_series(key="A", length=320, start_balance=Decimal("5000.00"))
+        series_b = calendar_series(key="B", length=320, start_balance=Decimal("9000.00"))
+        ledgers = {
+            "A": build_synthetic_ledger(key="A", length=320),
+            "B": build_synthetic_ledger(key="B", length=320),
+        }
+        train_end = START + timedelta(days=230)
+        test_end = START + timedelta(days=319)
+
+        evaluation = evaluate_ml((series_a, series_b), ledgers, train_end, test_end, horizons=multi_horizons)
+        # last_origin = test_end - 60 = day 259 -> origins 230..259 = 30 origins
+        self.assertEqual(30, len(evaluation.origins))
+        self.assertFalse(evaluation.excluded)
+        # 2 SMEs * 30 origins * 4 horizons * 6 models = 1440
+        self.assertEqual(1440, len(evaluation.predictions))
+
+        summary = summarize_ml(evaluation.predictions, evaluation.train_scales)
+        # 3 keys (A, B, ALL) * 4 horizons * 6 models = 72
+        self.assertEqual(72, len(summary))
+        pooled = {(r["horizon_days"], r["model"]): r for r in summary if r["company_key"] == "ALL"}
+        for h in multi_horizons:
+            naive_mae = Decimal(pooled[(h, "naive")]["mae"])
+            for model in ("drift_calendar", "ridge_lag_calendar", "gbdt_direct", "invoice_aware_ml", "ensemble_ml"):
+                row = pooled[(h, model)]
+                self.assertEqual(60, row["n"])
+                self.assertLess(Decimal(row["mae"]), naive_mae)
+                self.assertIsNotNone(row["mase"])
+                self.assertGreaterEqual(Decimal(row["coverage_80"]), Decimal("0"))
+                self.assertLessEqual(Decimal(row["coverage_80"]), Decimal("1"))
+                self.assertGreaterEqual(Decimal(row["coverage_95"]), Decimal(row["coverage_80"]))
+
+        # Verify bit-for-bit parity between evaluate_ml and predict_with_intervals_ml at boundary origins
+        indexed = {
+            (r.company_key, r.origin, r.horizon_days, r.model): r
+            for r in evaluation.predictions
+        }
+        for item in (series_a, series_b):
+            for origin in (evaluation.origins[0], evaluation.origins[-1]):
+                hist = item.history(origin)
+                for model in ALL_MODELS:
+                    bundle = predict_with_intervals_ml(
+                        hist, multi_horizons, model, invoice_ledger=ledgers[item.company_key]
+                    )
+                    for h in multi_horizons:
+                        ev_row = indexed[(item.company_key, origin, h, model)]
+                        fc = bundle.forecasts[h]
+                        self.assertEqual(fc.predicted, ev_row.predicted)
+                        self.assertEqual(fc.lower_80, ev_row.lower_80)
+                        self.assertEqual(fc.upper_80, ev_row.upper_80)
+                        self.assertEqual(fc.lower_95, ev_row.lower_95)
+                        self.assertEqual(fc.upper_95, ev_row.upper_95)
+                        self.assertEqual(fc.residual_count, ev_row.residual_count)
 
 
 class CashFlowMLContractAndValidationTests(unittest.TestCase):

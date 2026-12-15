@@ -1173,7 +1173,6 @@ def _forecast_single_series_ml(
         )
 
     t_idx = n - 1
-    min_fit_idx = min_fit_days - 1
     cache = _CausalSeriesCache.from_observations(obs)
 
     has_invoices = invoice_ledger is not None or open_invoices is not None
@@ -1195,14 +1194,18 @@ def _forecast_single_series_ml(
     else:
         active_members = None
 
-    def _run_gbdt_for_h(h: int, needed_oos: Sequence[int]) -> tuple[Decimal, dict[int, Decimal]]:
+    def _run_gbdt_for_h(
+        h: int,
+        needed_oos: Sequence[int],
+        min_fit_idx_h: int,
+    ) -> tuple[Decimal, dict[int, Decimal]]:
         X_cf, y = _build_cf_matrix_for_horizon(cache, t_idx, h)
         fresh = _fit_gbdt_direct(X_cf, y, t_idx, h)
         point_pred = quantize_money(cache.closes[t_idx] + fresh.predict(X_cf[t_idx]))
         oos_preds: dict[int, Decimal] = {}
         fit_cache: dict[int, _FittedGBDTDirect] = {}
         for s_idx in needed_oos:
-            f_idx = _strided_fit_index(s_idx, min_fit_idx)
+            f_idx = _strided_fit_index(s_idx, min_fit_idx_h)
             fitted = fit_cache.get(f_idx)
             if fitted is None:
                 fitted = _fit_gbdt_direct(X_cf, y, f_idx, h)
@@ -1210,7 +1213,11 @@ def _forecast_single_series_ml(
             oos_preds[s_idx] = quantize_money(cache.closes[s_idx] + fitted.predict(X_cf[s_idx]))
         return point_pred, oos_preds
 
-    def _run_inv_for_h(h: int, needed_oos: Sequence[int]) -> tuple[Decimal, dict[int, Decimal]]:
+    def _run_inv_for_h(
+        h: int,
+        needed_oos: Sequence[int],
+        min_fit_idx_h: int,
+    ) -> tuple[Decimal, dict[int, Decimal]]:
         if invoice_ledger is not None:
             assert open_by_idx is not None and stats_by_idx is not None
             X_cf, y = _build_cf_matrix_for_horizon(cache, t_idx, h)
@@ -1220,7 +1227,7 @@ def _forecast_single_series_ml(
             oos_preds: dict[int, Decimal] = {}
             fit_cache: dict[int, _FittedInvoiceAware] = {}
             for s_idx in needed_oos:
-                f_idx = _strided_fit_index(s_idx, min_fit_idx)
+                f_idx = _strided_fit_index(s_idx, min_fit_idx_h)
                 fitted = fit_cache.get(f_idx)
                 if fitted is None:
                     fitted = _fit_invoice_aware(X_full, y, f_idx, h)
@@ -1229,7 +1236,7 @@ def _forecast_single_series_ml(
             return point_pred, oos_preds
         # Live API snapshot mode
         assert open_invoices is not None
-        gbdt_point, gbdt_oos = _run_gbdt_for_h(h, needed_oos)
+        gbdt_point, gbdt_oos = _run_gbdt_for_h(h, needed_oos, min_fit_idx_h)
         adj = _live_open_invoice_adjustment(cache, t_idx, h, open_invoices)
         return quantize_money(float(gbdt_point) + adj), gbdt_oos
 
@@ -1237,29 +1244,30 @@ def _forecast_single_series_ml(
     ensemble_weights_out: dict[int, dict[str, float]] | None = {} if model == "ensemble_ml" else None
 
     for h in horizons:
-        res_start = max(min_fit_idx, t_idx - h - (MAX_ML_RESIDUAL_WINDOW - 1))
+        min_fit_idx_h = min_fit_days_for_horizon(model, h) - 1
+        res_start = max(min_fit_idx_h, t_idx - h - (MAX_ML_RESIDUAL_WINDOW - 1))
         res_end = t_idx - h + 1
         res_indices = list(range(res_start, res_end)) if need_intervals else []
 
         if model == "gbdt_direct":
-            point, oos = _run_gbdt_for_h(h, res_indices)
+            point, oos = _run_gbdt_for_h(h, res_indices, min_fit_idx_h)
         elif model == "invoice_aware_ml":
-            point, oos = _run_inv_for_h(h, res_indices)
+            point, oos = _run_inv_for_h(h, res_indices, min_fit_idx_h)
         else:
             # ensemble_ml
             assert active_members is not None
             if need_intervals:
                 # Indices s_idx for conformal residuals, plus u_idx for weights at t_idx and each s_idx
-                weight_start_t = max(min_fit_idx, t_idx - h - (MAX_WEIGHT_WINDOW - 1))
+                weight_start_t = max(min_fit_idx_h, t_idx - h - (MAX_WEIGHT_WINDOW - 1))
                 weight_indices_t = list(range(weight_start_t, t_idx - h + 1))
                 earliest_u = (
-                    max(min_fit_idx, res_start - h - (MAX_WEIGHT_WINDOW - 1))
+                    max(min_fit_idx_h, res_start - h - (MAX_WEIGHT_WINDOW - 1))
                     if res_indices
                     else weight_start_t
                 )
                 all_member_indices = list(range(earliest_u, t_idx - h + 1))
             else:
-                weight_start_t = max(min_fit_idx, t_idx - h - (MAX_WEIGHT_WINDOW - 1))
+                weight_start_t = max(min_fit_idx_h, t_idx - h - (MAX_WEIGHT_WINDOW - 1))
                 weight_indices_t = list(range(weight_start_t, t_idx - h + 1))
                 all_member_indices = weight_indices_t
 
@@ -1279,14 +1287,14 @@ def _forecast_single_series_ml(
             }
 
             # gbdt_direct
-            gbdt_pt, gbdt_oos = _run_gbdt_for_h(h, all_member_indices)
+            gbdt_pt, gbdt_oos = _run_gbdt_for_h(h, all_member_indices, min_fit_idx_h)
             member_points["gbdt_direct"] = gbdt_pt
             member_oos["gbdt_direct"] = gbdt_oos
 
             # invoice_aware_ml
             if "invoice_aware_ml" in active_members:
                 if invoice_ledger is not None:
-                    inv_pt, inv_oos = _run_inv_for_h(h, all_member_indices)
+                    inv_pt, inv_oos = _run_inv_for_h(h, all_member_indices, min_fit_idx_h)
                     member_points["invoice_aware_ml"] = inv_pt
                     member_oos["invoice_aware_ml"] = inv_oos
                 else:
@@ -1296,7 +1304,7 @@ def _forecast_single_series_ml(
                     member_oos["invoice_aware_ml"] = gbdt_oos
 
             def _weights_at(idx: int) -> dict[str, float]:
-                u_start = max(min_fit_idx, idx - h - (MAX_WEIGHT_WINDOW - 1))
+                u_start = max(min_fit_idx_h, idx - h - (MAX_WEIGHT_WINDOW - 1))
                 u_end = idx - h + 1
                 errs = {
                     m: [abs(float(obs[u + h].closing - member_oos[m][u])) for u in range(u_start, u_end)]
@@ -1408,8 +1416,12 @@ def evaluate_ml(
     ledgers: dict[str, InvoiceLedger],
     train_end: date,
     test_end: date,
+    horizons: Sequence[int] = HORIZONS,
 ) -> MLEvaluation:
     """Rolling-origin 6-model evaluation with strictly prefix-bounded fitting and strided OOS residual cache."""
+    eval_horizons = _validate_horizons(horizons)
+    if len(set(eval_horizons)) != len(eval_horizons):
+        raise ValueError("Duplicate horizons are not allowed")
     ordered = tuple(sorted(series, key=lambda item: item.company_key))
     if not ordered or len({item.company_key for item in ordered}) != len(ordered):
         raise ValueError("At least one uniquely identified SME is required")
@@ -1423,7 +1435,7 @@ def evaluate_ml(
             raise ValueError(f"Currency mismatch between Series and InvoiceLedger for {item.company_key}")
 
     splits = tuple(chronological_split(item, train_end, test_end) for item in ordered)
-    max_h = max(HORIZONS)
+    max_h = max(eval_horizons)
     last_origin = test_end - timedelta(days=max_h)
     if last_origin < train_end:
         raise ValueError("Test span must contain the complete longest-horizon target")
@@ -1468,11 +1480,11 @@ def evaluate_ml(
     per_sme_records: dict[tuple[str, date, int, str], ModelPrediction] = {}
 
     # Track feature importances and ensemble weights for reporting
-    gbdt_imp_accum: dict[int, list[np.ndarray]] = {h: [] for h in HORIZONS}
-    inv_imp_accum: dict[int, list[np.ndarray]] = {h: [] for h in HORIZONS}
+    gbdt_imp_accum: dict[int, list[np.ndarray]] = {h: [] for h in eval_horizons}
+    inv_imp_accum: dict[int, list[np.ndarray]] = {h: [] for h in eval_horizons}
     weight_accum: dict[int, dict[str, list[float]]] = {
         h: {m: [] for m in ("drift_calendar", "gbdt_direct", "invoice_aware_ml")}
-        for h in HORIZONS
+        for h in eval_horizons
     }
 
     for item in ordered:
@@ -1492,22 +1504,25 @@ def evaluate_ml(
             )
             if model == "drift_calendar":
                 # drift_calendar is also used by ensemble_ml, so ensure we cover ensemble weight lookback too
-                min_fit_idx_ml = min_fit_days_for_horizon("ensemble_ml", max_h) - 1
-                earliest_cm1 = min(
-                    earliest_cm1,
-                    max(min_fit_idx_ml, first_eval_idx - max_h - (MAX_ML_RESIDUAL_WINDOW - 1) - max_h - (MAX_WEIGHT_WINDOW - 1)),
+                earliest_ml_needed = min(
+                    max(
+                        min_fit_days_for_horizon("ensemble_ml", h) - 1,
+                        first_eval_idx - h - (MAX_ML_RESIDUAL_WINDOW - 1) - h - (MAX_WEIGHT_WINDOW - 1),
+                    )
+                    for h in eval_horizons
                 )
+                earliest_cm1 = min(earliest_cm1, earliest_ml_needed)
             cached_point: dict[int, dict[int, Decimal]] = {}
             for idx in range(earliest_cm1, last_eval_idx + 1):
                 prefix_history = History(obs[idx].day, obs[: idx + 1])
-                cached_point[idx] = cash_flow_models.predict_horizons(prefix_history, HORIZONS, model)
+                cached_point[idx] = cash_flow_models.predict_horizons(prefix_history, eval_horizons, model)
             cm1_cached[model] = cached_point
 
             for t_idx in range(first_eval_idx, last_eval_idx + 1):
                 origin = obs[t_idx].day
                 if origin not in origin_set:
                     continue
-                for horizon in HORIZONS:
+                for horizon in eval_horizons:
                     point = cached_point[t_idx][horizon]
                     start_res_idx = max(min_fit_idx_cm1, t_idx - horizon - (MAX_RESIDUAL_WINDOW - 1))
                     end_res_idx = t_idx - horizon + 1
@@ -1538,26 +1553,26 @@ def evaluate_ml(
         # 2) CM2 ML models
         cache = _CausalSeriesCache.from_observations(obs[: last_eval_idx + 1])
         open_by_idx, stats_by_idx = _compute_ledger_timeline(cache.days, ledger)
-        min_fit_idx_ml = min_fit_days_for_horizon("gbdt_direct", max_h) - 1
-        earliest_ml_oos = max(
-            min_fit_idx_ml,
-            first_eval_idx - max_h - (MAX_ML_RESIDUAL_WINDOW - 1) - max_h - (MAX_WEIGHT_WINDOW - 1),
-        )
 
-        gbdt_fresh: dict[int, dict[int, Decimal]] = {h: {} for h in HORIZONS}
-        gbdt_oos: dict[int, dict[int, Decimal]] = {h: {} for h in HORIZONS}
-        inv_fresh: dict[int, dict[int, Decimal]] = {h: {} for h in HORIZONS}
-        inv_oos: dict[int, dict[int, Decimal]] = {h: {} for h in HORIZONS}
+        gbdt_fresh: dict[int, dict[int, Decimal]] = {h: {} for h in eval_horizons}
+        gbdt_oos: dict[int, dict[int, Decimal]] = {h: {} for h in eval_horizons}
+        inv_fresh: dict[int, dict[int, Decimal]] = {h: {} for h in eval_horizons}
+        inv_oos: dict[int, dict[int, Decimal]] = {h: {} for h in eval_horizons}
 
-        for h in HORIZONS:
+        for h in eval_horizons:
+            min_fit_idx_h = min_fit_days_for_horizon("gbdt_direct", h) - 1
+            earliest_ml_oos_h = max(
+                min_fit_idx_h,
+                first_eval_idx - h - (MAX_ML_RESIDUAL_WINDOW - 1) - h - (MAX_WEIGHT_WINDOW - 1),
+            )
             X_cf, y = _build_cf_matrix_for_horizon(cache, last_eval_idx, h)
             X_full = _build_inv_matrix_for_horizon(cache, X_cf, open_by_idx, stats_by_idx, last_eval_idx, h)
 
             gbdt_stride_cache: dict[int, _FittedGBDTDirect] = {}
             inv_stride_cache: dict[int, _FittedInvoiceAware] = {}
 
-            for s_idx in range(earliest_ml_oos, last_eval_idx - h + 1):
-                f_idx = _strided_fit_index(s_idx, min_fit_idx_ml)
+            for s_idx in range(earliest_ml_oos_h, last_eval_idx - h + 1):
+                f_idx = _strided_fit_index(s_idx, min_fit_idx_h)
                 g_fit = gbdt_stride_cache.get(f_idx)
                 if g_fit is None:
                     g_fit = _fit_gbdt_direct(X_cf, y, f_idx, h)
@@ -1586,10 +1601,11 @@ def evaluate_ml(
             origin = obs[t_idx].day
             if origin not in origin_set:
                 continue
-            for horizon in HORIZONS:
+            for horizon in eval_horizons:
                 target_date = origin + timedelta(days=horizon)
                 actual = item.actual(target_date)
-                res_start = max(min_fit_idx_ml, t_idx - horizon - (MAX_ML_RESIDUAL_WINDOW - 1))
+                min_fit_idx_h = min_fit_days_for_horizon("gbdt_direct", horizon) - 1
+                res_start = max(min_fit_idx_h, t_idx - horizon - (MAX_ML_RESIDUAL_WINDOW - 1))
                 res_end = t_idx - horizon + 1
 
                 # gbdt_direct
@@ -1645,7 +1661,7 @@ def evaluate_ml(
                 drift_oos = cm1_cached["drift_calendar"]
 
                 def _ens_weights(idx: int) -> dict[str, float]:
-                    u_start = max(min_fit_idx_ml, idx - horizon - (MAX_WEIGHT_WINDOW - 1))
+                    u_start = max(min_fit_idx_h, idx - horizon - (MAX_WEIGHT_WINDOW - 1))
                     u_end = idx - horizon + 1
                     errs = {
                         "drift_calendar": [
@@ -1704,7 +1720,7 @@ def evaluate_ml(
     predictions: list[ModelPrediction] = []
     for origin in origins:
         for item in ordered:
-            for horizon in HORIZONS:
+            for horizon in eval_horizons:
                 for model in ALL_MODELS:
                     predictions.append(per_sme_records[(item.company_key, origin, horizon, model)])
 
@@ -1712,7 +1728,7 @@ def evaluate_ml(
         "gbdt_direct": {},
         "invoice_aware_ml": {},
     }
-    for h in HORIZONS:
+    for h in eval_horizons:
         g_mean = np.mean(gbdt_imp_accum[h], axis=0)
         g_pairs = sorted(
             zip(CF_FEATURE_NAMES, (float(v) for v in g_mean)),
@@ -1728,7 +1744,7 @@ def evaluate_ml(
         feature_importances["invoice_aware_ml"][h] = {k: round(v, 6) for k, v in i_pairs[:15]}
 
     ensemble_weights_summary: dict[int, dict[str, dict[str, float]]] = {}
-    for h in HORIZONS:
+    for h in eval_horizons:
         ensemble_weights_summary[h] = {}
         for m, vals in weight_accum[h].items():
             ensemble_weights_summary[h][m] = {
@@ -1751,10 +1767,16 @@ def evaluate_ml(
 def summarize_ml(
     predictions: Sequence[ModelPrediction],
     train_scales: dict[str, Decimal],
+    horizons: Sequence[int] | None = None,
 ) -> list[dict]:
     """Pool and summarize 6-model forecast accuracy and conformal coverage metrics."""
     if not predictions or len({row.currency for row in predictions}) != 1:
         raise ValueError("Summary requires nonempty single-currency predictions")
+    eval_horizons = (
+        tuple(sorted({row.horizon_days for row in predictions}))
+        if horizons is None
+        else _validate_horizons(horizons)
+    )
     keys = tuple(sorted({row.company_key for row in predictions}))
     scores: dict[
         tuple[int, str, str],
@@ -1763,7 +1785,7 @@ def summarize_ml(
 
     with localcontext() as context:
         context.prec = 80
-        for horizon in HORIZONS:
+        for horizon in eval_horizons:
             for model in ALL_MODELS:
                 for key in (*keys, "ALL"):
                     group = [
@@ -1831,7 +1853,8 @@ def _csv(rows: list[dict]) -> str:
 
 def artifacts_ml(dataset: Dataset, evaluation: MLEvaluation) -> dict[str, str]:
     """Serialize metrics.csv, predictions.csv, and results.json for CM2."""
-    metrics = summarize_ml(evaluation.predictions, evaluation.train_scales)
+    eval_horizons = tuple(sorted({row.horizon_days for row in evaluation.predictions}))
+    metrics = summarize_ml(evaluation.predictions, evaluation.train_scales, horizons=eval_horizons)
     predictions = [
         {
             "is_synthetic": "true",
@@ -1857,7 +1880,7 @@ def artifacts_ml(dataset: Dataset, evaluation: MLEvaluation) -> dict[str, str]:
         "is_synthetic": True,
         "target": "daily_closing_cash_balance",
         "unit": evaluation.predictions[0].currency,
-        "horizon_days": list(HORIZONS),
+        "horizon_days": list(eval_horizons),
         "models": MODEL_DESCRIPTIONS,
         "model_versions": MODEL_VERSIONS,
         "hyperparameters": {
@@ -1909,7 +1932,7 @@ def artifacts_ml(dataset: Dataset, evaluation: MLEvaluation) -> dict[str, str]:
                     "start": (origin_start + timedelta(days=h)).isoformat(),
                     "end": (origin_end + timedelta(days=h)).isoformat(),
                 }
-                for h in HORIZONS
+                for h in eval_horizons
             },
             "metric_aggregation": "pool all absolute/squared/signed errors within each horizon/model; never average SME RMSE",
             "metric_serialization": "6 decimal places, ROUND_HALF_UP; Decimal precision 80 before serialization",
@@ -1966,19 +1989,21 @@ def _run_multi_seed_check(
     seed_dirs: Sequence[Path],
     train_end: date,
     test_end: date,
+    horizons: Sequence[int] = HORIZONS,
 ) -> None:
     print("\n=== MULTI-SEED GENERALIZATION CHECK (LOCKED HYPERPARAMETERS) ===")
     for seed_dir in seed_dirs:
         ds = load_dataset(seed_dir)
         ledgers = load_invoice_ledgers(seed_dir)
-        ev = evaluate_ml(ds.series, ledgers, train_end, test_end)
-        summary = summarize_ml(ev.predictions, ev.train_scales)
+        ev = evaluate_ml(ds.series, ledgers, train_end, test_end, horizons=horizons)
+        summary = summarize_ml(ev.predictions, ev.train_scales, horizons=horizons)
         print(f"\nSeed {ds.seed} ({seed_dir}): {len(ev.origins)} origins, {len(ev.excluded)} excluded")
         for row in summary:
             if row["company_key"] == "ALL":
                 print(
                     f"  h={row['horizon_days']:>2} {row['model']:<18} "
                     f"MAE={row['mae']} RMSE={row['rmse']} "
+                    f"ME={row['me']} MASE={row['mase']} "
                     f"MAE_imp={row['mae_improvement_pct']}% "
                     f"cov80={row['coverage_80']} cov95={row['coverage_95']}"
                 )
@@ -1991,6 +2016,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--train-end", type=date.fromisoformat, default=DEFAULT_TRAIN_END)
     parser.add_argument("--test-end", type=date.fromisoformat, default=DEFAULT_TEST_END)
     parser.add_argument(
+        "--horizons",
+        type=int,
+        nargs="+",
+        default=list(HORIZONS),
+        help="Forecast horizons in calendar days (default: 7 30).",
+    )
+    parser.add_argument(
         "--multi-seed-dirs",
         type=Path,
         nargs="*",
@@ -2001,7 +2033,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         dataset = load_dataset(args.data_dir)
         ledgers = load_invoice_ledgers(args.data_dir)
-        evaluation = evaluate_ml(dataset.series, ledgers, args.train_end, args.test_end)
+        evaluation = evaluate_ml(dataset.series, ledgers, args.train_end, args.test_end, horizons=args.horizons)
         contents = artifacts_ml(dataset, evaluation)
         write_artifacts(contents, args.output_dir, args.data_dir)
     except (ValueError, OSError, KeyError) as error:
@@ -2013,7 +2045,7 @@ def main(argv: list[str] | None = None) -> None:
     print(contents["metrics.csv"], end="")
     if args.multi_seed_dirs:
         try:
-            _run_multi_seed_check(args.multi_seed_dirs, args.train_end, args.test_end)
+            _run_multi_seed_check(args.multi_seed_dirs, args.train_end, args.test_end, horizons=args.horizons)
         except (ValueError, OSError, KeyError) as error:
             parser.exit(1, f"Multi-seed check failed: {error}\n")
 

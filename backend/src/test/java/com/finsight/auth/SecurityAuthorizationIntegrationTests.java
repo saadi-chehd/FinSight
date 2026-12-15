@@ -623,7 +623,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresTestSupport {
 
             when(geminiCopilotClient.isConfigured()).thenReturn(true);
             when(geminiCopilotClient.generateAdvisory(any(), any())).thenReturn(Optional.of(new AiDraft(
-                "Reviewing open overdue receivables grounded in ledger evidence.",
+                "Reviewing $900.00 in open overdue receivables grounded in ledger evidence.",
                 List.of("Inspect overdue invoice aging.", "Confirm opening cash.", "Reconcile status mismatches.")
             )));
 

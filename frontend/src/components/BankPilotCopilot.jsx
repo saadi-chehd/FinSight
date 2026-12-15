@@ -16,12 +16,47 @@ import {
 import { formatMoneyDisplay } from '../utils/money';
 import { ApiErrorAlert, Badge } from './Common';
 
-const QUICK_PROMPTS = [
+export const MAX_COPILOT_MESSAGES = 10;
+export const MAX_COPILOT_MESSAGE_CHARS = 2000;
+export const MAX_COPILOT_TOTAL_CHARS = 8000;
+
+export const QUICK_PROMPTS = [
   'What should I check next for this SME?',
   'Summarize overdue receivables and top invoices',
   'Review liquidity warnings and minimum cash',
   'Inspect 30d forecast and 95% lower bound',
 ];
+
+/**
+ * Builds the backend-compliant user-only message array (<= 10 messages, <= 2000 chars each,
+ * <= 8000 combined chars), dropping oldest turns first when a session grows long.
+ */
+export function buildCopilotRequestMessages(history, nextPrompt) {
+  const trimmedNext = String(nextPrompt ?? '').trim();
+  if (!trimmedNext) return [];
+  const clippedNext = trimmedNext.slice(0, MAX_COPILOT_MESSAGE_CHARS);
+  const candidates = [
+    ...(Array.isArray(history) ? history : [])
+      .filter((msg) => msg?.role === 'user' && typeof msg?.content === 'string' && msg.content.trim())
+      .map((msg) => ({
+        role: 'user',
+        content: msg.content.trim().slice(0, MAX_COPILOT_MESSAGE_CHARS),
+      })),
+    { role: 'user', content: clippedNext },
+  ].slice(-MAX_COPILOT_MESSAGES);
+
+  const selected = [];
+  let totalChars = 0;
+  for (let i = candidates.length - 1; i >= 0; i -= 1) {
+    const entry = candidates[i];
+    if (selected.length > 0 && totalChars + entry.content.length > MAX_COPILOT_TOTAL_CHARS) {
+      break;
+    }
+    selected.unshift(entry);
+    totalChars += entry.content.length;
+  }
+  return selected;
+}
 
 function CitedEvidenceStrip({ evidence, currency }) {
   if (!evidence) return null;
@@ -193,12 +228,7 @@ export function BankPilotCopilot({
       content: trimmed,
     };
 
-    const requestMessages = [
-      ...conversation
-        .filter((msg) => msg?.role === 'user' && msg?.content)
-        .map((msg) => ({ role: 'user', content: msg.content })),
-      { role: 'user', content: trimmed },
-    ].slice(-10);
+    const requestMessages = buildCopilotRequestMessages(conversation, trimmed);
 
     setError(null);
     setBusy(true);

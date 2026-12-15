@@ -23,6 +23,7 @@ import java.time.LocalDate;
 import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Service enforcing AR/AP invoice invariants, concurrency-safe payments, and cancellation policy. */
@@ -98,7 +99,7 @@ public class InvoiceManagementService {
         }
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PagedInvoicesResponse listInvoices(
         UserProfile user,
         long smeId,
@@ -124,7 +125,7 @@ public class InvoiceManagementService {
         return repository.listInvoicesPaged(smeId, sme.currency(), direction, status, overdueOnly, asOfDate, search, page, size);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public InvoiceDetailResponse getInvoice(UserProfile user, long smeId, long invoiceId, LocalDate asOfDate) {
         authorizationService.requireSmeReadAccess(user, smeId);
         InvoiceRecordView invoice = repository.findInvoice(smeId, invoiceId, asOfDate);
